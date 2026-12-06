@@ -18,7 +18,9 @@ async function swadeToolsScriptBase() {
   return response?.ok && isCdnUrl(response.url) ? cdn : local;
 }
 
+let scriptBase;
 export async function importSwadeTools(...paths) {
-  const base = await swadeToolsScriptBase();
+  scriptBase ??= swadeToolsScriptBase().catch(error => { scriptBase = undefined; throw error; });
+  const base = await scriptBase;
   return Promise.all(paths.map(path => import(new URL(path, base).href)));
 }

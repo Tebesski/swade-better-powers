@@ -111,13 +111,13 @@ export function openPowerTimers(actor) {
 
 export function installPowerTimers() {
   const refresh = manager => { if (manager?.rendered) void manager.render().catch(report); };
-  for (const event of [sbsI18n("swade-better-powers.UI.createActiveEffect_4607bdbb60"), sbsI18n("swade-better-powers.UI.updateActiveEffect_5ddfac034c"), sbsI18n("swade-better-powers.UI.deleteActiveEffect_1194b28b56")]) {
+  for (const event of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) {
     Hooks.on(event, effect => { if (isPowerTimer(effect)) refresh(managers.get(effect.actor?.uuid)); });
   }
-  for (const event of [sbsI18n("swade-better-powers.UI.createItem_2be87307d5"), sbsI18n("swade-better-powers.UI.updateItem_fc765ef48a"), sbsI18n("swade-better-powers.UI.deleteItem_0259ed622a")]) {
+  for (const event of ["createItem", "updateItem", "deleteItem"]) {
     Hooks.on(event, item => { if (item.type === "power") refresh(managers.get(item.actor?.uuid)); });
   }
-  for (const event of [sbsI18n("swade-better-powers.UI.updateWorldTime_35272cec51"), sbsI18n("swade-better-powers.UI.updateCombat_b113e210aa"), sbsI18n("swade-better-powers.UI.deleteCombat_d0b7e5bed9")]) {
+  for (const event of ["updateWorldTime", "updateCombat", "deleteCombat"]) {
     Hooks.on(event, () => { for (const manager of managers.values()) refresh(manager); });
   }
 }

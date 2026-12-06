@@ -31,7 +31,7 @@ function templateChanges(existing, power) {
 }
 
 // Keep one ID per modifier across both editors and preserve the order of template changes.
-export function reconcileTemplateModifiers(setting, templates, source = sbsI18n("swade-better-powers.UI.setting_ec72b9566a")) {
+export function reconcileTemplateModifiers(setting, templates, source = "setting") {
   setting = normalizeModifiers(list(setting));
   templates = list(templates);
   const paired = new Map();
@@ -80,7 +80,7 @@ export function reconcileTemplateModifiers(setting, templates, source = sbsI18n(
   return {setting: settingRows, templates: [...templates.map(row => projected.get(row)), ...templateAdditions]};
 }
 
-export function reconcileTemplateRaises(power, templates, source = sbsI18n("swade-better-powers.UI.setting_ec72b9566a")) {
+export function reconcileTemplateRaises(power, templates, source = "setting") {
   const templateRows = templates.filter(raise => Number.isSafeInteger(raise?.level) && raise.level > 0)
     .map(raise => ({...raise, id: raise.id ?? `raise-${raise.level}`}));
   const matched = new Set();

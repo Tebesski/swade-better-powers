@@ -1,15 +1,24 @@
 import {t as sbsI18n} from "./i18n.mjs";
-import {readPowerFlag, MODULE_ID, LEGACY_ID, normalizeName, report} from "./constants.mjs";
+import {readPowerFlag, MODULE_ID, LEGACY_ID, normalizeName, powerData, report} from "./constants.mjs";
 import {powerArcane, spellcastingEntries} from "./powers-data.mjs";
 import {saveEntry, removeEntry, queueActor, ensureArcaneBackground, initializeBackgrounds} from "./spellcasting.mjs";
-import {PowerPicker, applyEntry} from "./power-picker.mjs";
+import {PowerPicker, addPowerToEntry, applyEntry} from "./power-picker.mjs";
 import {descriptionWithModifiers, enableLibraryDrop, powerModifierSummary, renderPowerModifiers, renderModifierDescription, installModifierDescriptionHook, syncModifierEffects} from "./power-modifiers.mjs";
 import {installCastingModifiers, installToolsCastingModifiers} from "./casting-modifiers.mjs";
-import {noPP, recordPowerCost, installPowerRules, installToolsPowerRules} from "./power-rules.mjs";
+import {noPP, installPowerRules, installToolsPowerRules} from "./power-rules.mjs";
 import {initializeTemplateModifiers} from "./template-modifiers.mjs";
 import {openPowerTimers} from "./power-timers.mjs";
 
-export const openPowers = (actor, entry = spellcastingEntries(actor)[0]) => new PowerPicker({actor, entry}).render({force: true});
+export function openPowers(actor, entry = spellcastingEntries(actor)[0]) {
+  const browse = game.modules.get(LEGACY_ID)?.api?.openItemBrowser;
+  if (!browse) return new PowerPicker({actor, entry}).render({force: true});
+  return browse(actor, "power", {
+    title: `${sbsI18n("swade-better-powers.UI.AddPower_47801ca8b2")} · ${entry.name}`,
+    onSelect: item => addPowerToEntry(actor, entry.id, powerData(item), {renderSheet: false}),
+    onCreate: () => addPowerToEntry(actor, entry.id,
+      {name: game.i18n.localize("TYPES.Item.power"), type: "power"}, {renderSheet: true})
+  });
+}
 const dropEntries = new WeakMap();
 
 function dropEntry(sheet, event) {
@@ -30,7 +39,7 @@ async function editEntry(actor, entry) {
   const {DialogV2} = foundry.applications.api;
   const content = document.createElement("div");
   content.className = "standard-form sbs-entry-settings";
-  const name = document.createElement("input"); name.type = "text"; name.name = sbsI18n("swade-better-powers.UI.entryName_c3fdee7af7"); name.value = entry.name;
+  const name = document.createElement("input"); name.type = "text"; name.name = "entryName"; name.value = entry.name;
   name.setAttribute("value", entry.name);
   name.id = `sbs-entry-name-${foundry.utils.randomID()}`;
   const nameLabel = document.createElement("label"); nameLabel.textContent = sbsI18n("swade-better-powers.UI.Name_dcd1d5223f"); nameLabel.htmlFor = name.id;
@@ -44,7 +53,7 @@ async function editEntry(actor, entry) {
   }
   const nameField = document.createElement("div"); nameField.className = "sbs-entry-name";
   nameField.append(nameLabel, nameRow);
-  const traitInput = document.createElement("input"); traitInput.type = "text"; traitInput.name = sbsI18n("swade-better-powers.UI.entryTrait_6adcd07cac"); traitInput.value = entry.trait ?? "";
+  const traitInput = document.createElement("input"); traitInput.type = "text"; traitInput.name = "entryTrait"; traitInput.value = entry.trait ?? "";
   traitInput.setAttribute("value", entry.trait ?? "");
   const traitLabel = document.createElement("label"); traitLabel.textContent = sbsI18n("swade-better-powers.UI.Castingtrait_452e2719b0");
   const row = document.createElement("div"); row.className = "sbs-entry-field form-fields";
@@ -99,7 +108,7 @@ function pickCastingTrait(actor) {
   const skills = document.createElement("optgroup");
   skills.label = sbsI18n("swade-better-powers.UI.Skills_66d0f523a3");
   for (const name of [...new Set(actor.itemTypes.skill.map(skill => skill.name))].sort()) skills.append(new Option(name));
-  select.name = sbsI18n("swade-better-powers.UI.trait_982055e51c");
+  select.name = "trait";
   select.append(attributes, skills);
   return foundry.applications.api.DialogV2.prompt({classes: ["sbp-dialog"], window: {title: sbsI18n("swade-better-powers.UI.Chooseacastingtrait_10237137f8")}, content: select.outerHTML,
     ok: {label: sbsI18n("swade-better-powers.UI.Choose_c7f937836f"), callback: (_event, button) => button.form.elements.trait.value}, rejectClose: false});
@@ -169,9 +178,9 @@ async function castPower(actor, power, action, card, event) {
   }
   if (action !== "formula" && !["trait", "resist"].includes(extra?.type)) return power.show();
   const trait = extra?.override || power.system.actions.trait;
-  const cost = Math.max(0, card.querySelector(".pp-adjust")?.valueAsNumber ?? power.system.ppModifiers.cost);
+  const input = card.querySelector(".pp-adjust")?.valueAsNumber;
+  const cost = Math.max(0, Number.isFinite(input) ? input : power.system.ppModifiers.cost);
   if (extra?.type !== "resist" && !power.canExpendResources(cost)) return ui.notifications.warn(sbsI18n("swade-better-powers.UI.NotenoughPowerPoints_1986cc0f6c"));
-  recordPowerCost(power, cost);
   const options = {item: power, sbsPowerCost: cost, sbsResistance: extra?.type === "resist", sbsTargetingAction: action,
     additionalMods: [...power.traitModifiers], rof: extra?.dice ?? 1};
   if (extra?.modifier) options.additionalMods.push({label: extra.name, value: extra.modifier});
@@ -335,8 +344,10 @@ export function installPowers(wrapMethod) {
 }
 
 export async function readyPowers(wrapMethod) {
-  await installToolsPowerRules(wrapMethod);
-  await installToolsCastingModifiers(wrapMethod);
+  for (const install of [installToolsPowerRules, installToolsCastingModifiers]) {
+    try { await install(wrapMethod); }
+    catch (error) { report(error); }
+  }
   await initializeBackgrounds();
   for (const actor of game.actors) if (actor.isOwner) for (const power of actor.itemTypes.power ?? []) await syncModifierEffects(power);
   for (const power of game.items) if (power.type === "power" && power.isOwner) await syncModifierEffects(power);

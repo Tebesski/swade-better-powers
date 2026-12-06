@@ -39,7 +39,6 @@ export function getPowerDamageOptions(message, {action = "damage", raise, previe
   const item = cast?.itemUuid && foundry.utils.fromUuidSync(cast.itemUuid);
   if (!item?.actor) return null;
   const base = item.system.actions?.additional?.[action]?.override || item.system.damage || "0";
-  raise ??= templates()?.getChatCastOptions?.(message)?.raise;
   const changes = getPowerDamageChanges(message, raise, {preview});
   const project = templates()?.projectDamageChanges ?? localProjection;
   const plan = templates()?.getChatDamagePlan?.(item, message, base, changes, {...cast, raises: Math.max(0, castSuccesses(message, cast) - 1)})
@@ -60,7 +59,7 @@ export function wirePowerDamageControls(item, message, card, rollDamage) {
   const buttons = card.querySelectorAll(".damage-rolls button[data-action]:not([data-sbt-cast-damage], [data-sbp-cast-damage])");
   if (!buttons.length) return;
   const project = templates()?.projectDamageChanges ?? localProjection;
-  const changes = () => getPowerDamageChanges(message, templates()?.getChatCastOptions?.(message)?.raise, {preview: true});
+  const changes = () => getPowerDamageChanges(message, undefined, {preview: true});
   const previews = [];
   for (const original of buttons) {
     const action = original.dataset.action;

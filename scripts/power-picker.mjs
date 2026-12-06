@@ -12,6 +12,14 @@ export function applyEntry(data, entry) {
   data.system.actions.trait = entry.trait ?? "";
   return data;
 }
+export function addPowerToEntry(actor, entryId, data, options) {
+  return queueActor(actor, async () => {
+    owned(actor);
+    const entry = spellcastingEntries(actor).find(candidate => candidate.id === entryId);
+    if (!entry) throw new Error(sbsI18n("swade-better-powers.UI.Thisspellcastingentryisnolonger_e8c9589090"));
+    return CONFIG.Item.documentClass.create(applyEntry(data, entry), {parent: actor, ...options});
+  });
+}
 export class PowerPicker extends HandlebarsApplicationMixin(ApplicationV2) {
   constructor({actor, entry}) { super(); Object.assign(this, {actor, entry, query: ""}); }
   static DEFAULT_OPTIONS = {
@@ -37,13 +45,7 @@ export class PowerPicker extends HandlebarsApplicationMixin(ApplicationV2) {
   };
   static PARTS = {body: {template: `modules/${MODULE_ID}/templates/power-picker.hbs`, scrollable: [".sbs-results"]}};
   addPower(data, options) {
-    return queueActor(this.actor, async () => {
-      owned(this.actor);
-      const entry = spellcastingEntries(this.actor).find(candidate => candidate.id === this.entry.id);
-      if (!entry) throw new Error(sbsI18n("swade-better-powers.UI.Thisspellcastingentryisnolonger_e8c9589090"));
-      this.entry = entry;
-      return CONFIG.Item.documentClass.create(applyEntry(data, entry), {parent: this.actor, ...options});
-    });
+    return addPowerToEntry(this.actor, this.entry.id, data, options);
   }
   async _prepareContext(options) {
     const context = await super._prepareContext(options);

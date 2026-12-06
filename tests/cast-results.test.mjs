@@ -56,3 +56,13 @@ test("modifier-only damage is discoverable on failed casts without granting dama
     assert.equal(getPowerDamageOptions(message).hasDamage, false);
   } finally { globalThis.game = oldGame; globalThis.foundry = oldFoundry; }
 });
+
+test("damage respects a saved Normal choice with Better Templates disabled", () => {
+  const cast = {targetNumber: 4, damageChanges: {raises: [{level: 1, changes: [
+    {source: "Raised 1", change: {type: "addDamageDice", enabled: true, system: {formula: "1d6"}}}
+  ]}]}};
+  const message = {flags: {}, rolls: [{total: 8, terms: [], dice: []}], getFlag: scope =>
+    scope === "swade-better-powers" ? cast : {raise: 0}};
+  assert.equal(getPowerDamageChanges(message, 1).length, 1);
+  assert.deepEqual(getPowerDamageChanges(message), []);
+});

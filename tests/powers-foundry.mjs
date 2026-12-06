@@ -117,11 +117,10 @@ try {
   assert.equal(await accordion.getByText("Extra damage", {exact: true}).isVisible(), true);
   await page.locator('.sbs-powers').screenshot({path: "test-results/powers.png"});
   await page.locator('.sbs-spellcasting-entry').filter({hasText: "Alchemy"}).locator('[data-sbs-power-action="add"]').click();
-  await page.locator('.sbs-power-picker').waitFor();
-  assert.ok(await page.locator('.sbs-power-picker .sbs-choice').count());
-  await page.locator('.sbs-power-picker input[type="search"]').fill("Bolt");
-  assert.ok(await page.locator('.sbs-power-picker .sbs-row:visible').count());
-  await page.locator('.sbs-power-picker .sbs-row:visible .sbs-choice').first().click();
+  const picker = page.locator('.sbs-item-browser, .sbs-power-picker');
+  await picker.locator('[data-item-query], .sbs-power-picker input[type="search"]').fill("Bolt");
+  const options = picker.locator('.sbs-bestiary-list li[data-uuid], .sbs-row').filter({has: page.getByText("Bolt", {exact: true})});
+  await options.locator('[data-action="select"], .sbs-choice').first().click();
   await page.waitForFunction(() => powersQA.pc.itemTypes.power.some(power => power.name === "Bolt" && power.system.arcane === "Alchemy" && power.system.actions.trait === "smarts"));
   console.log("PASS modifier tab order, entry checkbox, catalog searching, and adding a power to an entry");
   await page.evaluate(async () => {

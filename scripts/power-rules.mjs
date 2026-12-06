@@ -8,7 +8,15 @@ import {powerDescription} from "./power-modifiers.mjs";
 
 export {noPP};
 const rollCosts = new WeakMap();
-export const recordPowerCost = (power, cost) => { if (Number.isFinite(Number(cost))) rollCosts.set(power, Math.max(0, Number(cost))); };
+async function withPowerCost(power, card, action, roll) {
+  if (action !== "formula" && power.system.actions?.additional?.[action]?.type !== "trait") return roll();
+  const cost = card.querySelector("input.pp-adjust")?.valueAsNumber;
+  if (!Number.isFinite(cost)) return roll();
+  const captured = {cost: Math.max(0, cost)};
+  rollCosts.set(power, captured);
+  try { return await roll(); }
+  finally { if (rollCosts.get(power) === captured) rollCosts.delete(power); }
+}
 export function maintainedPowers(actor) {
   const maintained = actor.itemTypes.power.filter(item => readPowerFlag(item, "maintained"));
   return maintained.length ? maintained.filter(noPPForActor(actor)) : maintained;
@@ -20,7 +28,7 @@ export function powerRollModifiers(actor, skill, modifiers, options) {
   const item = options?.item;
   if (options?.sbsResistance || (item?.actor && item.actor.uuid !== actor.uuid)) return;
   const isPower = item?.type === "power";
-  const capturedCost = isPower ? rollCosts.get(item) : undefined;
+  const capturedCost = isPower ? rollCosts.get(item)?.cost : undefined;
   const castingCost = isPower ? Math.max(0, options.sbsPowerCost ?? capturedCost ?? item.system.ppModifiers.cost) : undefined;
   if (isPower) rollCosts.delete(item);
   const traits = new Set([skill?.name ?? skill, skill?.system?.swid].map(normalizeName).filter(Boolean));
@@ -74,23 +82,22 @@ export function installPowerRules(wrapMethod) {
   wrapMethod(game.swade.sheets.CharacterSheet.prototype, "_handleItemActions", function (original, event) {
     const card = event.currentTarget?.closest(".chat-card.item-card");
     const power = this.actor.items.get(card?.dataset.itemId);
-    if (power?.type === "power") recordPowerCost(power, card.querySelector("input.pp-adjust")?.valueAsNumber ?? power.system.ppModifiers.cost);
-    return original(event);
+    if (power?.type !== "power") return original(event);
+    return withPowerCost(power, card, event.currentTarget.dataset.action, () => original(event));
   });
   wrapMethod(CONFIG.ChatMessage.dataModels.itemCard.prototype, "_handleButtonClick", async function (original, event, button, html) {
     const item = this._item;
-    if (item?.type === "power") {
-      recordPowerCost(item, html.querySelector("input.pp-adjust")?.valueAsNumber ?? item.system.ppModifiers.cost);
-      if (button.dataset.action === "pp-adjust") {
-        if (!noPP(item) && item.actor?.isOwner) {
-          const key = `system.powerPoints.${item.system.arcane || "general"}.value`;
-          const cost = rollCosts.get(item) ?? item.system.ppModifiers.cost;
-          await item.actor.update({[key]: Math.max(0, foundry.utils.getProperty(item.actor, key) + (button.dataset.adjust === "plus" ? cost : -cost))});
-        }
-        return;
-      }
+    if (item?.type !== "power") return original(event, button, html);
+    if (button.dataset.action !== "pp-adjust") {
+      return withPowerCost(item, html, button.dataset.action, () => original(event, button, html));
     }
-    return original(event, button, html);
+    if (!noPP(item) && item.actor?.isOwner) {
+      const key = `system.powerPoints.${item.system.arcane || "general"}.value`;
+      const input = html.querySelector("input.pp-adjust")?.valueAsNumber;
+      const cost = Number.isFinite(input) ? Math.max(0, input) : item.system.ppModifiers.cost;
+      const current = foundry.utils.getProperty(item.actor, key) ?? 0;
+      await item.actor.update({[key]: Math.max(0, current + (button.dataset.adjust === "plus" ? cost : -cost))});
+    }
   });
   const castItems = new WeakMap();
   const prepare = (actor, trait, roll, modifiers, options) => {
@@ -112,7 +119,7 @@ export function installPowerRules(wrapMethod) {
 }
 
 export async function installToolsPowerRules(wrapMethod) {
-  if (!game.modules.get("swade-tools")?.active) return;
+  if (game.modules.get("swade-better-combat")?.active || !game.modules.get("swade-tools")?.active) return;
   const [{default: CharRoll}, {default: BasicRoll}] = await importSwadeTools("scripts/class/CharRoll.js", "scripts/class/BasicRoll.js");
   wrapMethod(CharRoll.prototype, "isItem", function (original, item, count = true) {
     const result = original(item, count);

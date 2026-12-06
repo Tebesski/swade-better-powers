@@ -40,12 +40,11 @@ export function startCast(roll, actor, item, noPP, targetNumber) {
 
 export const rollCast = roll => roll?.terms[0]?.options[MARKER] ?? roll?.terms[0]?.dice?.[0]?.options[MARKER];
 
-export function updateCast(cast, item, choices, prepared, root) {
+export function updateCast(cast, item, choices, prepared, root, available = choices?.size ? getModifiers(item) : []) {
   const toggles = new Map(Array.from(root?.querySelectorAll(".swadetools-powermod-check[data-id]") ?? [],
     input => [input.dataset.id, input.checked]));
   const modifiers = item.effects.filter(effect => effect.type === "modifier" && !effect.isSuppressed
     && (toggles.get(effect.id) ?? effect.active)).flatMap(effect => [effect.id, effect.name]);
-  const available = choices?.size ? getModifiers(item) : [];
   const selected = available.flatMap(modifier => {
     const option = modifier.options.find(option => option.id === choices?.get(modifier.id));
     if (!option) return [];
@@ -80,8 +79,11 @@ export function castSuccesses(message, cast) {
 const pending = new Map();
 export function getPowerDamageChanges(message, raise, {preview = false} = {}) {
   const cast = getCast(message);
-  const successes = cast?.damageChanges && castSuccesses(message, cast);
-  if (!successes && !preview || !cast?.damageChanges) return [];
+  if (!cast?.damageChanges) return [];
+  const successes = castSuccesses(message, cast);
+  if (!successes && !preview) return [];
+  raise ??= globalThis.game?.modules?.get("swade-better-templates")?.api?.getChatCastOptions?.(message)?.raise
+    ?? message.getFlag("swade-better-templates", "castOptions")?.raise;
   const {damageChanges} = cast;
   if (raise == null) return selectedBehaviors(damageChanges, Math.max(0, successes - 1), isDamageBehavior);
   const raises = damageChanges.raises.filter(entry => entry.level === raise);

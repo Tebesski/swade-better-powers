@@ -5,6 +5,7 @@ import {usesTargetRows} from "../../swade-better-setting/scripts/chat-target-dat
 import {getModifiers, getPowerRaises} from "./powers-data.mjs";
 import {EFFECT_MODES, isChatEffect} from "./behavior-data.mjs";
 import {castSuccesses, getCast, powerDuration} from "./cast-results.mjs";
+import {modifierOptionPatch} from "./cast-options.mjs";
 import {noPP} from "./powers-data.mjs";
 import {trackPowerDuration} from "./maintenance.mjs";
 import {durationRates, resolvePowerDuration} from "./durations.mjs";
@@ -57,6 +58,23 @@ function effectConfig(item) {
       })
     }))
   };
+}
+
+function combatModifiers(item) {
+  return item?.type === "power" ? effectConfig(item).modifiers.flatMap(modifier => modifier.options.filter(option => option.hasEffects)
+    .map(option => ({key: `${modifier.id}:${option.id}`, label: modifier.name === option.name ? option.name : `${modifier.name} · ${option.name}`, option}))) : [];
+}
+
+export function combatModifierOptions(item) {
+  return combatModifiers(item).map(({key, label}) => ({key, label}));
+}
+
+export async function prepareCombatModifierEffects(item, key, user) {
+  const option = combatModifiers(item).find(entry => entry.key === key)?.option;
+  if (!option || !item.testUserPermission(user, "LIMITED")) return [];
+  const sources = new Map(referenceSources(option.references).map(source => [source.reference, source]));
+  for (const source of option.linked.flatMap(entry => entry.sources)) sources.set(source.reference ?? source, source);
+  return prepareEffectSources([...sources.values()], {item, user});
 }
 
 function castChoices(message, cast, config) {
@@ -178,12 +196,12 @@ async function applyCastEffects({messageId, tokenUuid, choices}, {user}) {
   if (!castEffectTargetUuids(message, scene).includes(tokenUuid)) throw new Error(sbsI18n("swade-better-powers.UI.Thistokenwasnottargetedby_9ad1fe3e48"));
   const sources = chosenEffects(effectConfig(item), choices);
   if (!sources.length) throw new Error(sbsI18n("swade-better-powers.UI.Noeffectisconfiguredforthe_42ae681624"));
+  const effects = await prepareEffectSources(sources, {item, user});
+  if (!effects.length) return false;
   const successes = castSuccesses(message, cast);
   const duration = (cast.noPP || noPP(item))
     ? resolvePowerDuration(cast.duration ?? powerDuration(item), cast.durationChanges, Math.max(0, successes - 1), durationRates()) : null;
-  if (duration) await trackPowerDuration(message, {...cast, duration}, {restoreMissing: true});
-  const timer = duration && item.actor.effects.get(cast.id);
-  const effects = await prepareEffectSources(sources, {item, user});
+  const timer = duration && await trackPowerDuration(message, {...cast, duration}, {restoreMissing: true, item});
   if (timer) {
     const {start, duration} = timer.toObject();
     for (const effect of effects) {
@@ -295,7 +313,11 @@ function renderEffectControls(message, html) {
   options.addEventListener("click", run(async () => {
     const next = await chooseOptions(item, config, choices);
     if (!next) return;
-    if (message.isOwner) await message.setFlag(MODULE_ID, "effectChoices", {...next, messageId: message.id});
+    if (message.isOwner) {
+      const previous = message.getFlag(MODULE_ID, "effectChoices");
+      await message.setFlag(MODULE_ID, "effectChoices", {...next, messageId: message.id,
+        modifierOptions: modifierOptionPatch(next.modifierOptions, previous?.modifierOptions)});
+    }
     else localChoices.set(message, next);
     choices = next;
   }));

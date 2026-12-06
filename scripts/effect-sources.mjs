@@ -1,6 +1,6 @@
 import {t as sbsI18n} from "./i18n.mjs";
 import {isBasicSwadePack} from "../../swade-better-setting/scripts/compendium-sources.mjs";
-import {EFFECTS_ID} from "./constants.mjs";
+import {EFFECTS_ID, MAINTENANCE, MODULE_ID} from "./constants.mjs";
 import {isDurationTracker} from "./maintenance.mjs";
 
 export function effectReference(doc) {
@@ -11,7 +11,7 @@ export async function pickEffect() {
   const shared = game.modules.get(EFFECTS_ID)?.api?.pickEffect ?? game.modules.get("swade-better-templates")?.api?.pickEffect;
   if (shared) return (await shared())?.value;
   const options = document.createElement("select");
-  options.name = sbsI18n("swade-better-powers.UI.reference_52367a6622");
+  options.name = "reference";
   const addGroup = (name, entries) => {
     if (!entries.length) return;
     const group = document.createElement("optgroup");
@@ -49,9 +49,21 @@ export async function resolveReference(reference, user) {
 export function prepareEffect(data, {item, reference, start, duration = data.duration}) {
   const source = foundry.utils.deepClone(data);
   for (const key of ["_id", "_stats", "folder", "sort"]) delete source[key];
+  // A copy of an applied effect must not keep the source cast's lifetime.
+  const power = source.flags?.[MODULE_ID];
+  if (power) {
+    if (power.maintenance && Array.isArray(source.flags[EFFECTS_ID]?.tags)) {
+      source.flags[EFFECTS_ID].tags = source.flags[EFFECTS_ID].tags.filter(tag => tag !== MAINTENANCE);
+    }
+    for (const key of ["powerTimer", "timedPower", "maintenance", "preserveDurationUnits"]) delete power[key];
+  }
   if (reference && !reference.startsWith("status:")) {
     source.flags ??= {};
     source.flags[EFFECTS_ID] = {...source.flags[EFFECTS_ID], templateUuid: reference};
+  }
+  if (duration?.units === "seconds") {
+    source.flags ??= {};
+    source.flags[MODULE_ID] = {...source.flags[MODULE_ID], preserveDurationUnits: true};
   }
   return {...source, transfer: false, origin: item.uuid, start, duration: {...duration, expired: false}};
 }

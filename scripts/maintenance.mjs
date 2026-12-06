@@ -6,6 +6,7 @@ import {findCastMessage, MAINTAINED_CAST} from "./cast-history.mjs";
 const timing = effect => effect.flags?.[MODULE_ID]?.timedPower;
 const legacy = effect => !timing(effect) && effect.flags?.[MODULE_ID]?.maintenance === true;
 const linkedTimer = effect => effect.flags?.[MODULE_ID]?.powerTimer;
+const SYNC_LINKS = `${MODULE_ID}.syncTimerEffects`;
 function* linkedEffects(timer) {
   const uuid = timer.uuid;
   for (const actor of game.actors) yield* actor.effects.filter(effect => linkedTimer(effect) === uuid);
@@ -18,6 +19,25 @@ export const isPowerTimer = effect => Boolean(timing(effect) || legacy(effect));
 export const isDurationTracker = effect => legacy(effect) || Boolean(timing(effect) && !effect.flags[MODULE_ID].maintenance);
 export const timerName = effect => timing(effect)?.name ?? effect.name.replace(/^Maintining: /, "");
 
+async function syncLinkedEffects(timer, effects = [...linkedEffects(timer)]) {
+  const {start, duration} = timer.toObject();
+  const updates = new Map();
+  for (const effect of effects) {
+    if (!effect.actor?.isOwner) continue;
+    if (!updates.has(effect.actor)) updates.set(effect.actor, []);
+    updates.get(effect.actor).push({_id: effect.id, start, duration: {...duration, expired: false}});
+  }
+  await Promise.all([...updates].map(([actor, changes]) => actor.updateEmbeddedDocuments("ActiveEffect", changes, {animate: false})));
+}
+
+async function syncTimerEffects(timer) {
+  const effects = [...linkedEffects(timer)];
+  const gm = game.users.activeGM;
+  if (gm && !gm.isSelf && effects.some(effect => !effect.actor?.isOwner)) {
+    await gm.query(SYNC_LINKS, {timerUuid: timer.uuid});
+  } else await syncLinkedEffects(timer, effects);
+}
+
 export async function createPowerTimer(item, duration, {id, userId = game.user.id} = {}) {
   const actor = item?.actor;
   if (item?.type !== "power" || !actor?.isOwner || actor.items.get(item.id) !== item) throw new Error(sbsI18n("swade-better-powers.UI.Youmustownthepowers_e36af877e2"));
@@ -29,13 +49,26 @@ export async function createPowerTimer(item, duration, {id, userId = game.user.i
   return effect;
 }
 
-export async function trackPowerDuration(message, cast, {restoreMissing = false} = {}) {
-  const item = await foundry.utils.fromUuid(cast.itemUuid);
+const creatingTimers = new Map();
+
+export async function trackPowerDuration(message, cast, {restoreMissing = false, item} = {}) {
+  item ??= await foundry.utils.fromUuid(cast.itemUuid);
   const actor = item?.actor;
   if (!actor?.isOwner || actor.uuid !== cast.actorUuid) return;
-  if (actor.effects.has(cast.id) || (!restoreMissing && findCastMessage(MAINTAINED_CAST, cast.id))) return;
-  const effect = await createPowerTimer(item, cast.duration, {id: cast.id, userId: message.author.id});
-  if (effect) await message.setFlag(MODULE_ID, MAINTAINED_CAST, cast.id);
+  const key = `${actor.uuid}.${cast.id}`;
+  const existing = creatingTimers.get(key);
+  if (existing) return existing;
+  const effect = actor.effects.get(cast.id);
+  if (effect) return isPowerTimer(effect) ? effect : undefined;
+  if (!restoreMissing && findCastMessage(MAINTAINED_CAST, cast.id)) return;
+  const create = (async () => {
+    const timer = await createPowerTimer(item, cast.duration, {id: cast.id, userId: message.author.id});
+    if (timer) await message.setFlag(MODULE_ID, MAINTAINED_CAST, cast.id);
+    return timer;
+  })();
+  creatingTimers.set(key, create);
+  try { return await create; }
+  finally { creatingTimers.delete(key); }
 }
 
 let timerUuids;
@@ -70,6 +103,7 @@ function promptUser(effect) {
 export function powerDurationEnded(effect) {
   const {remaining} = effect.updateDuration();
   if (remaining > 0) return false;
+  if (effect.duration?.expired) return true;
   const combat = effect.start?.combat ?? game.combat;
   if (!combat?.started) return true;
   // A round/time boundary can pass before the caster acts. Wait for their turn,
@@ -108,6 +142,7 @@ export async function editPowerTimer(effect, {value, units, elapsed}) {
   }
   start.time -= Math.round(elapsed * rates[units]);
   await effect.update({start, duration: {value, units, expired: false}}, {animate: false});
+  await syncTimerEffects(effect);
 }
 
 let expirationPrompt;
@@ -139,10 +174,7 @@ async function resolveExpiration(effect) {
     [`flags.${MODULE_ID}.maintenance`]: periods,
     [`flags.${EFFECTS_ID}.tags`]: [...new Set([...tags, MAINTENANCE])]
   }, {animate: false});
-  const {start, duration} = effect.toObject();
-  for (const linked of linkedEffects(effect)) await linked.update({
-    start, duration: {...duration, expired: false}
-  }, {animate: false});
+  await syncTimerEffects(effect);
 }
 
 let checking = false;
@@ -181,9 +213,15 @@ async function checkExpiredPowers() {
 }
 
 export function installMaintenance() {
+  CONFIG.queries[SYNC_LINKS] = ({timerUuid}, {user}) => {
+    if (!game.users.activeGM?.isSelf) return false;
+    const timer = foundry.utils.fromUuidSync(timerUuid);
+    if (!timer || !isPowerTimer(timer) || !timer.actor?.testUserPermission(user, "OWNER")) return false;
+    return syncLinkedEffects(timer).then(() => true);
+  };
   // SWADE normally deletes expired effects. Keep our record until the caster answers, including across reconnects.
   const effectClass = CONFIG.ActiveEffect.documentClass.prototype;
-  for (const method of [sbsI18n("swade-better-powers.UI.isExpiryEvent_ca8ff4b160"), sbsI18n("swade-better-powers.UI.handleTurnExpirations_4492e2f4ba")]) {
+  for (const method of ["isExpiryEvent", "handleTurnExpirations"]) {
     if (typeof effectClass[method] !== "function") continue;
     wrapMethod(effectClass, method, function (original, ...args) {
       return !isPowerTimer(this) && !linkedTimer(this) && original(...args);
@@ -213,11 +251,18 @@ export function installMaintenance() {
     if (expirationPrompt?.effect.uuid === effect.uuid && !powerDurationEnded(effect)) void expirationPrompt.dialog.close().catch(report);
     check();
   });
-  Hooks.on("deleteActiveEffect", effect => {
+  Hooks.on("deleteActiveEffect", (effect, _options, userId) => {
     timerUuids?.delete(effect.uuid);
     if (expirationPrompt?.effect.uuid === effect.uuid) void expirationPrompt.dialog.close().catch(report);
-    if (isPowerTimer(effect) && game.users.activeGM?.isSelf) {
-      for (const linked of linkedEffects(effect)) void linked.delete({animate: false}).catch(report);
+    const gm = game.users.activeGM;
+    if (isPowerTimer(effect) && (gm?.isSelf || !gm && userId === game.user.id)) {
+      const removals = new Map();
+      for (const linked of linkedEffects(effect)) {
+        if (!linked.actor?.isOwner) continue;
+        if (!removals.has(linked.actor)) removals.set(linked.actor, []);
+        removals.get(linked.actor).push(linked.id);
+      }
+      for (const [actor, ids] of removals) void actor.deleteEmbeddedDocuments("ActiveEffect", ids, {animate: false}).catch(report);
     }
   });
 }

@@ -6,22 +6,30 @@ import {escapeHTML as E, getModifiers, getPowerRaises, modifierCostLabel} from "
 const text = key => t(`${MODULE_ID}.CastOptions.${key}`);
 const QUERY = `${MODULE_ID}.castOptions`;
 
+export function modifierOptionPatch(next, previous) {
+  const removed = Object.keys(previous ?? {}).filter(id => !Object.hasOwn(next, id));
+  return {...next, ...Object.fromEntries(removed.map(id => [`-=${id}`, null]))};
+}
+
 export function castOptionChoices(item) {
   const template = game.modules.get("swade-better-templates")?.api?.readCastAutomation?.(item);
   const modifiers = new Map(getModifiers(item).map(modifier => [modifier.id, modifier]));
   for (const modifier of template?.modifiers ?? []) {
     const power = modifiers.get(modifier.id);
+    const existing = new Set(power?.options.map(option => option.id));
     modifiers.set(modifier.id, power ? {...power, options: [...power.options,
-      ...modifier.options.filter(option => !power.options.some(existing => existing.id === option.id))]} : modifier);
+      ...modifier.options.filter(option => !existing.has(option.id))]} : modifier);
   }
   const levels = [...new Set([...getPowerRaises(item), ...(template?.raises ?? [])].map(raise => raise.level))].sort((a, b) => a - b);
+  const raisedEffects = item.flags?.[MODULE_ID]?.applyEffects?.raised;
+  if (raisedEffects?.length && !levels.includes(1)) levels.unshift(1);
   return {modifiers: [...modifiers.values()].filter(modifier => modifier.options.length), raises: levels.map(level => ({level}))};
 }
 
 async function saveOptions({messageId, choices, raise}, {user}) {
   const message = game.messages.get(messageId), cast = message && getCast(message);
   const item = cast?.itemUuid && foundry.utils.fromUuidSync(cast.itemUuid);
-  if (!item?.actor?.testUserPermission(user, "OWNER") || !user.isGM && (message.blind
+  if (item?.type !== "power" || !item.actor || item.actor.uuid !== cast.actorUuid || !item.actor.testUserPermission(user, "OWNER") || !user.isGM && (message.blind
     || message.whisper.length && !message.whisper.includes(user.id) && message.author.id !== user.id)) throw new Error(text("Unavailable"));
   const available = castOptionChoices(item);
   const valid = new Map(available.modifiers.flatMap(modifier => {
@@ -33,7 +41,7 @@ async function saveOptions({messageId, choices, raise}, {user}) {
   const next = structuredClone(cast);
   updateCast(next, item, valid, cast.tags?.includes("power-preparation"), null);
   const modifierOptions = Object.fromEntries(valid);
-  const replacements = old => ({...modifierOptions, ...Object.fromEntries(Object.keys(old ?? {}).filter(id => !valid.has(id)).map(id => ["-=" + id, null]))});
+  const replacements = old => modifierOptionPatch(modifierOptions, old);
   next.modifierOptions = replacements(cast.modifierOptions);
   await message.update({[`flags.${MODULE_ID}.powerCast`]: next,
     [`flags.${MODULE_ID}.effectChoices`]: {messageId, raise: level, modifierOptions: replacements(message.getFlag(MODULE_ID, "effectChoices")?.modifierOptions)},
@@ -46,10 +54,11 @@ export async function openCastOptions(message) {
   const {modifiers, raises} = castOptionChoices(item);
   const current = game.modules.get("swade-better-templates")?.api?.getChatCastOptions?.(message)
     ?? message.getFlag(MODULE_ID, "effectChoices") ?? {modifierOptions: cast.modifierOptions};
-  const raised = current.raise ?? Math.max(0, castSuccesses(message, cast) - 1);
+  const availableLevels = [0, ...raises.map(entry => entry.level)];
+  const raised = availableLevels.findLast(level => level <= (current.raise ?? Math.max(0, castSuccesses(message, cast) - 1))) ?? 0;
   const cost = option => game.modules.get(MODULE_ID)?.api?.modifierPenaltyLabel?.(item, option) ?? modifierCostLabel(option);
   const content = `<div class="standard-form sbp-cast-options-form">
-    ${raises.length ? `<label>${E(text("Raise"))}<select name="raise">${[0, ...raises.map(entry => entry.level)].map(level =>
+    ${raises.length ? `<label>${E(text("Raise"))}<select name="raise">${availableLevels.map(level =>
       `<option value="${level}" ${level === raised ? "selected" : ""}>${level}</option>`).join("")}</select></label>` : ""}
     ${modifiers.map(modifier => `<div class="form-group"><label><input type="checkbox" name="modifier" value="${E(modifier.id)}" ${current.modifierOptions?.[modifier.id] ? "checked" : ""}> ${E(modifier.name)}</label>
       <div class="form-fields"><select name="option.${E(modifier.id)}" aria-label="${E(modifier.name)}">${modifier.options.map(option =>

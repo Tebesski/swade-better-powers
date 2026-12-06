@@ -7,16 +7,22 @@ import {rollCast, updateCast} from "./cast-results.mjs";
 import {importSwadeTools} from "./tools-imports.mjs";
 
 export function selectedChoices(power, selected) {
-  return getModifiers(power).flatMap(modifier => {
+  return selected.size ? resolveChoices(getModifiers(power), selected) : [];
+}
+
+function resolveChoices(available, selected) {
+  if (!selected?.size) return [];
+  return available.flatMap(modifier => {
     const option = modifier.options.find(option => option.id === selected.get(modifier.id));
     return option ? [{modifier, option}] : [];
   });
 }
-export const choicesCost = (power, selected) => selectedChoices(power, selected).reduce((sum, choice) => sum + choice.option.cost, 0);
-const castingBreakdown = (power, selected, total) => powerPointBreakdown(power.name, power.system.ppModifiers.cost,
-  selectedChoices(power, selected).map(({modifier, option}) => ({name: `${modifier.name}${option.label ? ` — ${option.label}` : ""}`, cost: option.cost})), total);
+const totalCost = choices => choices.reduce((sum, choice) => sum + choice.option.cost, 0);
+export const choicesCost = (power, selected) => totalCost(selectedChoices(power, selected));
+const castingBreakdown = (power, choices, total) => powerPointBreakdown(power.name, power.system.ppModifiers.cost,
+  choices.map(({modifier, option}) => ({name: `${modifier.name}${option.label ? ` — ${option.label}` : ""}`, cost: option.cost})), total);
 
-function buildChooser(power, selected, changed) {
+function buildChooser(power, available, selected, changed) {
   const noPowerPoints = noPP(power);
   const panel = document.createElement("div");
   panel.className = "sbs-casting-modifiers";
@@ -29,7 +35,7 @@ function buildChooser(power, selected, changed) {
   const total = document.createElement("div"); total.className = "sbs-casting-total";
   const refresh = () => {
     chips.replaceChildren();
-    for (const {modifier, option} of selectedChoices(power, selected)) {
+    for (const {modifier, option} of resolveChoices(available, selected)) {
       const button = document.createElement("button"); button.type = "button";
       button.textContent = `${modifier.name}: ${option.label || modifier.name} (${modifierCostLabel(option, noPowerPoints)}) ×`;
       button.title = sbsI18n("swade-better-powers.UI.Removethismodifierfromthiscasting_3d8bd537a9");
@@ -37,7 +43,7 @@ function buildChooser(power, selected, changed) {
       chips.append(button);
     }
   };
-  for (const modifier of getModifiers(power)) {
+  for (const modifier of available) {
     const group = document.createElement("li"); group.className = "group-header"; group.textContent = modifier.name; group.dataset.group = modifier.id;
     list.append(group);
     for (const option of modifier.options) {
@@ -55,21 +61,23 @@ function buildChooser(power, selected, changed) {
   }
   toggle.addEventListener("click", event => {event.preventDefault(); event.stopPropagation(); dropdown.classList.toggle("collapsed"); toggle.querySelector("i").classList.toggle("rotate"); if (!dropdown.classList.contains("collapsed")) list.querySelector("button")?.focus();});
   dropdown.append(list); presets.append(toggle, dropdown); panel.append(presets, chips, total); refresh();
-  panel.updateTotal = cost => {total.textContent = noPP(power) ? `Casting penalty: ${-Math.ceil(Math.max(0, cost) / 2)} · Total cost: ${cost} PP` : `Total cost: ${cost} PP`;};
+  panel.updateTotal = cost => {total.textContent = noPowerPoints ? `Casting penalty: ${-Math.ceil(Math.max(0, cost) / 2)} · Total cost: ${cost} PP` : `Total cost: ${cost} PP`;};
   return panel;
 }
 
 function updateNativeCast(app) {
   const power = app.ctx.item;
   const selected = app.sbsPowerChoices;
-  const cost = app.sbsBasePowerCost + (selected ? choicesCost(power, selected) : 0);
+  const available = app.sbpAvailableModifiers;
+  const choices = resolveChoices(available, selected);
+  const cost = app.sbsBasePowerCost + totalCost(choices);
   const total = Math.max(0, cost);
   const modifiers = app.modifiers;
   const index = modifiers.findIndex(mod => mod.sbsPowerBreakdown);
-  if (noPP(power)) {
+  if (index >= 0) {
     const penalty = modifiers[index];
     penalty.value = -Math.ceil(total / 2);
-    penalty.sbsPowerBreakdown = castingBreakdown(power, selected ?? new Map(), cost);
+    penalty.sbsPowerBreakdown = castingBreakdown(power, choices, cost);
     let prep = modifiers.find(mod => mod.sbpPreparation);
     if (!prep) {
       prep = {label: sbsI18n("swade-better-powers.UI.PowerPreparation_956c4a395e"), value: 2, ignore: true, sbpPreparation: true};
@@ -80,7 +88,7 @@ function updateNativeCast(app) {
     effectsAPI()?.setPowerPreparation?.(app.ctx.roll, !prep.ignore);
   }
   const cast = rollCast(app.ctx.roll);
-  updateCast(cast, power, selected, modifiers.some(mod => mod.sbpPreparation && !mod.ignore));
+  updateCast(cast, power, selected, modifiers.some(mod => mod.sbpPreparation && !mod.ignore), null, available);
   app.sbsCastingTotal = total;
 }
 
@@ -88,8 +96,9 @@ export function installCastingModifiers(wrapMethod) {
   installCastingChat();
   const RollDialog = game.swade.RollDialog;
   wrapMethod(RollDialog.prototype, "_prepareContext", async function (original, ...args) {
-    if (rollCast(this.ctx.roll)) {
-      if (getModifiers(this.ctx.item).length) this.sbsPowerChoices ??= new Map();
+    if (this.ctx.item?.type === "power" && rollCast(this.ctx.roll)) {
+      this.sbpAvailableModifiers = getModifiers(this.ctx.item);
+      if (this.sbpAvailableModifiers.length) this.sbsPowerChoices ??= new Map();
       this.sbsBasePowerCost ??= this.ctx.roll.options.sbsPowerCost ?? this.ctx.item.system.ppModifiers.cost;
       updateNativeCast(this);
     }
@@ -104,14 +113,17 @@ export function installCastingModifiers(wrapMethod) {
       prep.disabled = !app.modifiers[prepIndex].value;
     }
     if (!app.sbsPowerChoices || root.querySelector(".sbs-casting-modifiers")) return;
-    const panel = buildChooser(app.ctx.item, app.sbsPowerChoices, () => {updateNativeCast(app); void app.render();});
+    const panel = buildChooser(app.ctx.item, app.sbpAvailableModifiers, app.sbsPowerChoices, () => {
+      updateNativeCast(app);
+      void app.render();
+    });
     panel.updateTotal(app.sbsCastingTotal);
     root.querySelector(".presets")?.after(panel);
   });
 }
 
 export async function installToolsCastingModifiers(wrapMethod) {
-  if (!game.modules.get("swade-tools")?.active) return;
+  if (game.modules.get("swade-better-combat")?.active || !game.modules.get("swade-tools")?.active) return;
   const [{default: ItemDialog}] = await importSwadeTools("scripts/class/ItemDialog.js");
   let openingItem;
   const dialogs = new WeakMap();
@@ -137,11 +149,12 @@ export async function installToolsCastingModifiers(wrapMethod) {
       row.append(sbsI18n("swade-better-powers.UI.PowerPreparation_ecb9a8788b"), input);
       anchor.before(row);
     }
-    if (!getModifiers(power).length) return;
+    const available = getModifiers(power);
+    if (!available.length) return;
     const selected = new Map(); root.sbsPowerChoices = selected;
-    const panel = buildChooser(power, selected, () => {
+    const panel = buildChooser(power, available, selected, () => {
       const extra = Number(root.querySelector("#extrapp")?.value) || 0;
-      const total = Math.max(0, power.system.ppModifiers.cost + extra + choicesCost(power, selected));
+      const total = Math.max(0, power.system.ppModifiers.cost + extra + totalCost(resolveChoices(available, selected)));
       panel.updateTotal(total);
       const counter = root.querySelector(".swadetools-powercost"); if (counter) counter.textContent = total;
     });
@@ -160,9 +173,10 @@ export async function installToolsCastingModifiers(wrapMethod) {
     }
     const result = await original(html, charRoll, actionType);
     if (["damage", "resist"].includes(actionType) || !selected) return result;
-    const cost = (charRoll.sbsPowerCost ?? this.item.system.ppModifiers.cost) + choicesCost(this.item, selected);
+    const choices = selectedChoices(this.item, selected);
+    const cost = (charRoll.sbsPowerCost ?? this.item.system.ppModifiers.cost) + totalCost(choices);
     charRoll.useShots(Math.max(0, cost));
-    charRoll.sbsPowerBreakdown = castingBreakdown(this.item, selected, cost);
+    charRoll.sbsPowerBreakdown = castingBreakdown(this.item, choices, cost);
     return result;
   });
 }

@@ -12,6 +12,10 @@ test("maintenance waits for the caster's turn even when overdue or cast off-turn
     assert.equal(powerDurationEnded(effect), false);
     combat.turn = 1;
     assert.equal(powerDurationEnded(effect), true);
+    effect.duration = {expired: true};
+    combat.turn = 0;
+    assert.equal(powerDurationEnded(effect), true, "a pending decision survives advancing the turn");
+    delete effect.duration;
     combat.turn = null;
     assert.equal(powerDurationEnded(effect), false);
     combat.started = false;
@@ -28,15 +32,21 @@ test("cast effects wait for the maintenance decision and are removed with their 
     handleTurnExpirations() { return "expired"; }
   }
   class Actor { *allApplicableEffects() {} }
-  globalThis.CONFIG = {ActiveEffect: {documentClass: Effect}, Actor: {documentClass: Actor}};
+  globalThis.CONFIG = {ActiveEffect: {documentClass: Effect}, Actor: {documentClass: Actor}, queries: {}};
   globalThis.Hooks = {on: (name, callback) => hooks.set(name, callback)};
   const timer = {uuid: "Actor.caster.ActiveEffect.timer", flags: {[id]: {timedPower: {name: "Shield"}}}};
   let deleted = false;
+  const actor = {isOwner: true, effects: [], async deleteEmbeddedDocuments(type, ids) {
+    assert.equal(type, "ActiveEffect");
+    assert.deepEqual(ids, ["linked"]);
+    deleted = true;
+  }};
   const linked = Object.assign(new Effect(), {
-    flags: {[id]: {powerTimer: timer.uuid}}, delete: async () => { deleted = true; }
+    id: "linked", actor, flags: {[id]: {powerTimer: timer.uuid}}
   });
+  actor.effects.push(linked);
   const unrelated = new Effect();
-  globalThis.game = {actors: [{effects: [linked]}], scenes: new Map().values(), users: {activeGM: {isSelf: true}}};
+  globalThis.game = {actors: [actor], scenes: new Map().values(), users: {activeGM: {isSelf: true}}};
   installMaintenance();
   assert.equal(linked.isExpiryEvent("updateWorldTime"), false);
   assert.equal(linked.handleTurnExpirations("end"), false);
