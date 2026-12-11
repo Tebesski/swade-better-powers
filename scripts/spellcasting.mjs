@@ -91,17 +91,20 @@ export function ensureArcaneBackground(edge) {
     const entries = structuredClone(readPowerFlag(actor, "spellcastingEntries") ?? {});
     if (Object.values(entries).some(e => e.sources?.includes(edge.id))) return;
     const parsed = parseArcaneSkill(edge.system.description);
-    const arcane = normalizeName(parsed?.name ?? GENERAL);
+    const fantasy = game.modules.get("swade-better-setting")?.api?.fantasyCastingEntry?.(edge);
+    const name = parsed && (fantasy?.name ?? parsed.name);
+    const arcane = normalizeName(name ?? GENERAL);
     let entry = spellcastingEntries(actor).find(e => normalizeName(e.arcane) === arcane);
     if (!entry) {
       if (arcane === GENERAL) return;
       const attribute = Object.entries(CONFIG.SWADE.attributes).find(([key, value]) =>
         [key, game.i18n.localize(value.long)].some(label => normalizeName(label) === normalizeName(parsed.attribute)))?.[0] ?? "";
-      entry = {id: foundry.utils.randomID(), name: parsed.name, arcane: parsed.name, trait: parsed.name, attribute};
+      entry = {id: foundry.utils.randomID(), name, arcane: name, trait: parsed.name, attribute};
     }
     entries[entry.id] = {...entry, sources: [...new Set([...(entry.sources ?? []), edge.id])]};
     const update = {[entriesFlag]: entries};
-    if (!actor._source.system.powerPoints?.[entry.arcane]) update[`system.powerPoints.${entry.arcane}`] = {value: 10, max: 10};
+    const maximum = fantasy?.powerPoints ?? 10;
+    if (!actor._source.system.powerPoints?.[entry.arcane]) update[`system.powerPoints.${entry.arcane}`] = {value: maximum, max: maximum};
     await actor.update(update);
   });
 }

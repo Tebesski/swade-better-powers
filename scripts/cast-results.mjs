@@ -1,10 +1,11 @@
-import {MODULE_ID, PREPARATION, report} from "./constants.mjs";
+import {MODULE_ID, PREPARATION, effectsAPI, report} from "./constants.mjs";
 import {getModifiers} from "./powers-data.mjs";
 import {trackPowerDuration} from "./maintenance.mjs";
 import {durationRates, resolvePowerDuration} from "./durations.mjs";
 import {castBehaviors, runCastBehaviors} from "./behavior-actions.mjs";
 import {isDamageBehavior, selectedBehaviors} from "./behavior-data.mjs";
 import {installCastHistory} from "./cast-history.mjs";
+import {coreArcaneProtection} from "./core-power-effects.mjs";
 
 const CAST = "powerCast";
 const MARKER = "sbpPowerCast";
@@ -31,6 +32,14 @@ export function powerDuration(item) {
 export function startCast(roll, actor, item, noPP, targetNumber) {
   const cast = {id: foundry.utils.randomID(), itemUuid: item.uuid, actorUuid: actor.uuid,
     noPP, duration: noPP ? powerDuration(item) : null, targetNumber, modifierOptions: {}};
+  if (coreArcaneProtection(item)) {
+    const combat = game.combat?.started ? game.combat : null;
+    const token = actor.token ?? (actor.getActiveTokens?.(false, true) ?? []).find(token => token.object?.controlled);
+    const combatants = combat?.getCombatantsByActor(actor) ?? [];
+    const combatant = combatants.find(entry => entry.tokenId === token?.id) ?? combatants[0];
+    cast.protectionStart = CONFIG.ActiveEffect.documentClass.getEffectStart(combatant ? combat : null);
+    if (combatant) cast.protectionStart.combatant = combatant.id;
+  }
   const term = roll.terms[0];
   term.options[MARKER] = cast;
   // Tools rerolls retain the dice options inside the pool.
@@ -64,16 +73,26 @@ export function updateCast(cast, item, choices, prepared, root, available = choi
 
 export const getCast = message => message.getFlag(MODULE_ID, CAST);
 
-export function castSuccesses(message, cast) {
+export function castSuccesses(message, cast, adjustment = 0) {
   const roll = message.rolls.find(entry => !entry.isCritFailConfirmationRoll);
   if (!Number.isFinite(roll?.total) || roll.isCritfail || message.isCritfail) return 0;
   const term = roll.terms[0];
   const dice = term?.dice ?? (term?.faces ? [term] : roll.dice ?? []);
   const wild = dice.find(die => die.constructor?.name === "WildDie" || die.denomination === "w" || die.options?.flavor === "Wild Die");
   if (dice.filter(die => die.total === 1).length > dice.length / 2 && (!wild || wild.total === 1)) return 0;
-  const total = roll.total + (Number(message.flags["swade-tools"]?.gmmod) || 0);
+  const total = roll.total + (Number(message.flags["swade-tools"]?.gmmod) || 0) + adjustment;
   const target = cast.targetNumber ?? roll.targetNumber ?? 4;
   return Math.max(0, Math.floor((total - target) / 4) + 1);
+}
+
+export function protectedCastSuccesses(message, cast, token) {
+  const api = effectsAPI();
+  const context = api?.getRollContext?.(message);
+  if (!context) return;
+  const result = api.traitAdjustment(context, token);
+  if (result.applied.some(mod => mod.arcaneProtection)) {
+    return castSuccesses(message, cast, result.value - (context.traitApplied ?? 0));
+  }
 }
 
 const pending = new Map();

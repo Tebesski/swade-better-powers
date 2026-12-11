@@ -93,7 +93,9 @@ export function getGlobalModifiers(item, local = getLocalModifiers(item)) {
 
 export function getModifiers(item) {
   const local = getLocalModifiers(item);
-  return [...local, ...getGlobalModifiers(item, local)];
+  const fantasy = readPowerFlag(item, "powerModifiers") == null
+    ? globalThis.game?.modules?.get?.("swade-better-setting")?.api?.fantasyPowerModifiers?.(item) ?? [] : [];
+  return [...local, ...fantasy, ...getGlobalModifiers(item, [...local, ...fantasy])];
 }
 
 export function normalizePowerRaises(raises) {

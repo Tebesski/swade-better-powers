@@ -1,6 +1,9 @@
 {
+  "swade-better-powers.FantasyCastFailed": "A failed cast cannot apply this effect.",
   "swade-better-powers": {
     "UI": {
+      "ArcaneProtectionBlocked": "Arcane Protection stopped the cast against this target.",
+      "ArcaneProtectionFailed": "Arcane Protection requires a successful casting roll.",
       "DropanActiveEffectoran_47fa50aa22": "Drop an Effect.",
       "Youcannotapplyeffectsfromthis_2fa62b5b03": "You cannot apply effects from this casting roll.",
       "Youmustownthecaster_36633aaa51": "You must own the caster.",

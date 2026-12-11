@@ -4,12 +4,13 @@ import {castEffectTargetUuids} from "./effect-targets.mjs";
 import {usesTargetRows} from "../../swade-better-setting/scripts/chat-target-data.mjs";
 import {getModifiers, getPowerRaises} from "./powers-data.mjs";
 import {EFFECT_MODES, isChatEffect} from "./behavior-data.mjs";
-import {castSuccesses, getCast, powerDuration} from "./cast-results.mjs";
+import {castSuccesses, getCast, powerDuration, protectedCastSuccesses} from "./cast-results.mjs";
 import {modifierOptionPatch} from "./cast-options.mjs";
 import {noPP} from "./powers-data.mjs";
 import {trackPowerDuration} from "./maintenance.mjs";
 import {durationRates, resolvePowerDuration} from "./durations.mjs";
 import {effectBehaviorSources, effectReference, pickEffect, prepareEffectSources} from "./effect-sources.mjs";
+import {arcaneProtectionSource, coreArcaneProtection} from "./core-power-effects.mjs";
 
 const FLAG = "applyEffects";
 const QUERY = `${MODULE_ID}.applyCastEffect`;
@@ -36,11 +37,16 @@ function linkedEffects(changes = []) {
 
 function effectConfig(item) {
   const config = item.getFlag(MODULE_ID, FLAG) ?? {};
+  const base = effectReferences(config.base);
   const raised = effectReferences(config.raised);
   const raises = getPowerRaises(item).map(({level, changes}) => ({level, effects: linkedEffects(changes)}))
     .filter(raise => raise.effects.length);
+  const coreProtection = !base.length && !raised.length && !raises.length && coreArcaneProtection(item)
+    && !item.effects.some(effect => effect.type === "base") ? item : null;
+  const fantasy = !item.getFlag(MODULE_ID, FLAG) && !raises.length
+    ? game.modules.get("swade-better-setting")?.api?.fantasyPower?.(item) : null;
   return {
-    base: effectReferences(config.base), raised, raises,
+    base, raised, raises, coreProtection, fantasy,
     raiseLevels: [...new Set([...(raised.length ? [1] : []), ...raises.map(raise => raise.level)])].sort((a, b) => a - b),
     raisedMode: config.modes?.raised ?? "replace", modes: EFFECT_MODES,
     modifiers: getModifiers(item).map(modifier => ({
@@ -87,7 +93,7 @@ function castChoices(message, cast, config) {
   return {raise: earned, modifierOptions: cast.modifierOptions ?? {}};
 }
 
-function chosenEffects(config, choices) {
+function chosenEffects(config, choices, target) {
   const selectedRaise = choices.raise ?? (choices.raised ? 1 : 0);
   const raised = selectedRaise > 0 ? config.raised : [];
   const linkedRaise = config.raises.findLast(raise => raise.level <= selectedRaise)?.effects ?? [];
@@ -95,15 +101,22 @@ function chosenEffects(config, choices) {
   const modifiers = config.modifiers.flatMap(modifier => modifier.options.filter(option =>
     option.hasEffects && option.id === choices.modifierOptions?.[modifier.id]));
   const primary = modifiers.some(option => option.mode === "replace") ? [] : [
-    ...referenceSources(replaceBase ? [] : config.base), ...referenceSources(raised), ...linkedRaise.flatMap(effect => effect.sources)
+    ...referenceSources(replaceBase ? [] : config.base), ...referenceSources(raised), ...linkedRaise.flatMap(effect => effect.sources),
+    ...(config.coreProtection ? [arcaneProtectionSource(config.coreProtection, selectedRaise > 0, powerDuration(config.coreProtection))] : [])
   ];
+  if (config.fantasy && !modifiers.some(option => option.mode === "replace")) {
+    const {key} = config.fantasy;
+    const option = choices.modifierOptions?.[`fc-${key}`] ?? (key === "deflection" ? "melee" : undefined);
+    const effect = config.fantasy.effect({raised: selectedRaise > 0, option, target});
+    if (effect) primary.push(effect);
+  }
   const sources = [...primary, ...modifiers.flatMap(option => [
     ...referenceSources(option.references), ...option.linked.flatMap(effect => effect.sources)
   ])];
   // Keep one copy of a reference. Prefer the behavior's custom duration when the reference is also in Properties.
   const unique = new Map();
   for (const source of sources) {
-    const key = source.reference ?? source;
+    const key = source.reference ?? source.key ?? source;
     if (!unique.has(key) || source.enable) unique.set(key, source);
   }
   return [...unique.values()];
@@ -194,24 +207,53 @@ async function applyCastEffects({messageId, tokenUuid, choices}, {user}) {
     || (token.hidden && !token.testUserPermission(user, "OWNER"))) throw new Error(sbsI18n("swade-better-powers.UI.Chooseavisibletoken_c9843ea508"));
   const scene = game.scenes.get(message.speaker?.scene) ?? canvas.scene;
   if (!castEffectTargetUuids(message, scene).includes(tokenUuid)) throw new Error(sbsI18n("swade-better-powers.UI.Thistokenwasnottargetedby_9ad1fe3e48"));
-  const sources = chosenEffects(effectConfig(item), choices);
+  const protectedSuccesses = protectedCastSuccesses(message, cast, token);
+  if (protectedSuccesses === 0) throw new Error(sbsI18n("swade-better-powers.UI.ArcaneProtectionBlocked"));
+  const config = effectConfig(item);
+  const successes = protectedSuccesses ?? castSuccesses(message, cast);
+  if ((config.coreProtection || config.fantasy) && !successes) throw new Error(config.fantasy
+    ? sbsI18n("swade-better-powers.FantasyCastFailed") : sbsI18n("swade-better-powers.UI.ArcaneProtectionFailed"));
+  const selected = config.fantasy ? {...choices, raise: successes - 1, modifierOptions: cast.modifierOptions}
+    : config.coreProtection ? {...choices, raise: successes - 1}
+    : protectedSuccesses == null ? choices : {...choices, raise: Math.min(Number(choices.raise ?? 0), protectedSuccesses - 1)};
+  const sources = chosenEffects(config, selected, token.actor);
   if (!sources.length) throw new Error(sbsI18n("swade-better-powers.UI.Noeffectisconfiguredforthe_42ae681624"));
   const effects = await prepareEffectSources(sources, {item, user});
   if (!effects.length) return false;
-  const successes = castSuccesses(message, cast);
   const duration = (cast.noPP || noPP(item))
     ? resolvePowerDuration(cast.duration ?? powerDuration(item), cast.durationChanges, Math.max(0, successes - 1), durationRates()) : null;
   const timer = duration && await trackPowerDuration(message, {...cast, duration}, {restoreMissing: true, item});
   if (timer) {
     const {start, duration} = timer.toObject();
     for (const effect of effects) {
+      const key = effect.flags?.["swade-better-setting"]?.fantasyCompanion?.key;
+      if (sources.some(source => source.key === key && source.retainDuration)) continue;
       effect.flags ??= {};
       effect.flags[MODULE_ID] = {...effect.flags[MODULE_ID], powerTimer: timer.uuid};
       effect.start = {...start};
       effect.duration = {...duration, expired: false};
     }
   }
-  await token.actor.createEmbeddedDocuments("ActiveEffect", effects);
+  const toCreate = [];
+  for (const effect of effects) {
+    const power = effect.flags?.[MODULE_ID];
+    const fantasy = effect.flags?.["swade-better-setting"]?.fantasyCompanion;
+    if (fantasy?.key) {
+      fantasy.cast = cast.id;
+      const previous = token.actor.effects.find(entry => {
+        const marker = entry.flags?.["swade-better-setting"]?.fantasyCompanion;
+        return marker?.key === fantasy.key && marker.cast === cast.id;
+      });
+      if (previous) continue;
+    }
+    if (!power?.arcaneProtection) { toCreate.push(effect); continue; }
+    power.arcaneProtectionCast = cast.id;
+    if (!timer && cast.protectionStart) effect.start = cast.protectionStart;
+    const previous = token.actor.effects.find(entry => entry.flags?.[MODULE_ID]?.arcaneProtectionCast === cast.id);
+    if (previous) await previous.update({[`flags.${MODULE_ID}.arcaneProtection`]: power.arcaneProtection});
+    else toCreate.push(effect);
+  }
+  if (toCreate.length) await token.actor.createEmbeddedDocuments("ActiveEffect", toCreate);
   return true;
 }
 
@@ -246,7 +288,7 @@ function renderEffectControls(message, html) {
   if (!usesTargetRows({item, context: message.getFlag("swade-better-effects", "context") ?? {}})) return;
   const config = effectConfig(item);
   const variants = Boolean(config.raiseLevels.length || config.modifiers.some(modifier => modifier.options.some(option => option.hasEffects)));
-  if (!config.base.length && !variants) return;
+  if (!config.base.length && !config.coreProtection && !config.fantasy && !variants) return;
   const content = html.querySelector(".message-content");
   if (!content || content.querySelector(".sbp-effect-controls")) return;
   const group = document.createElement("div");

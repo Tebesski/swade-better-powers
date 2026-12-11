@@ -11,7 +11,9 @@ export const effectsAPI = () => game.modules.get(EFFECTS_ID)?.api;
 
 export function powerData(document) {
   const data = document.toObject ? document.toObject() : structuredClone(document);
+  const source = document.pack ? document.uuid : data._stats?.compendiumSource;
   for (const key of ["_id", "_stats", "folder", "sort", "ownership"]) delete data[key];
+  if (source?.startsWith("Compendium.")) data._stats = {compendiumSource: source};
   for (const scope of [MODULE_ID, LEGACY_ID]) {
     if (!data.flags?.[scope]) continue;
     delete data.flags[scope].pendingLibrary;
