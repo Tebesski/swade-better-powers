@@ -211,6 +211,9 @@ async function applyCastEffects({messageId, tokenUuid, choices}, {user}) {
   if (protectedSuccesses === 0) throw new Error(sbsI18n("swade-better-powers.UI.ArcaneProtectionBlocked"));
   const config = effectConfig(item);
   const successes = protectedSuccesses ?? castSuccesses(message, cast);
+  const guard = {allowed:true};
+  Hooks.callAll("swadeBetterPowersCheckEffectApplication", item, cast, successes, guard);
+  if (!guard.allowed) throw new Error(guard.reason || sbsI18n("swade-better-powers.UI.Noeffectisconfiguredforthe_42ae681624"));
   if ((config.coreProtection || config.fantasy) && !successes) throw new Error(config.fantasy
     ? sbsI18n("swade-better-powers.FantasyCastFailed") : sbsI18n("swade-better-powers.UI.ArcaneProtectionFailed"));
   const selected = config.fantasy ? {...choices, raise: successes - 1, modifierOptions: cast.modifierOptions}
@@ -247,6 +250,7 @@ async function applyCastEffects({messageId, tokenUuid, choices}, {user}) {
       if (previous) continue;
     }
     if (!power?.arcaneProtection) { toCreate.push(effect); continue; }
+    Hooks.callAll("swadeBetterPowersAdjustArcaneProtection",item,cast,effect);
     power.arcaneProtectionCast = cast.id;
     if (!timer && cast.protectionStart) effect.start = cast.protectionStart;
     const previous = token.actor.effects.find(entry => entry.flags?.[MODULE_ID]?.arcaneProtectionCast === cast.id);

@@ -104,6 +104,7 @@
 .sbs-power-modifier-summary > h3:not(.additional-stats-header) { font: inherit; font-weight: bold; border: 0; margin: 8px 0; }
 .sbs-power-modifier-summary > ul { padding-left: 22px; }
 .sbs-casting-modifiers { margin-top: 6px; }
+.roll-dialog .presets.sbs-casting-modifiers { margin-top: 0.45rem; }
 .sbs-chosen-modifiers { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
 .sbs-chosen-modifiers button { width: auto; padding: 2px 5px; font-size: 12px; }
 .sbs-casting-total { margin: 5px 0; font-size: 13px; }
@@ -178,10 +179,10 @@
 .sbs-power-picker [hidden] { display: none !important; }
 :is(.sbs-power-picker, .sbs-modifiers-tab, .sbs-casting-modifiers, .sbs-powers, .sbs-entry-settings, .sbp-power-timers, .sbp-apply-effects, .sbp-dialog, .sbp-library-automation) :is(button, a, button i, a i) { transition: none !important; animation: none !important; }
 .sbs-power-presets { position: relative; }
-.sbs-casting-modifiers .sbs-power-presets .dropdown { width: 100%; box-sizing: border-box; transition: none; }
-.sbs-casting-modifiers .sbs-power-presets .selections { width: 100%; box-sizing: border-box; padding: 4px; }
-.sbs-casting-modifiers .sbs-power-presets .modifier { width: auto; margin: 0; padding: 4px; }
-.sbs-casting-modifiers .sbs-power-presets .modifier button {
+.sbs-casting-modifiers.sbs-power-presets .dropdown { width: 100%; box-sizing: border-box; transition: none; }
+.sbs-casting-modifiers.sbs-power-presets .selections { width: 100%; box-sizing: border-box; padding: 4px; }
+.sbs-casting-modifiers.sbs-power-presets .modifier { width: auto; margin: 0; padding: 4px; }
+.sbs-casting-modifiers.sbs-power-presets .modifier button {
   width: 100%;
   height: auto;
   min-height: var(--input-height);

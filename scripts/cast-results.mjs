@@ -80,7 +80,9 @@ export function castSuccesses(message, cast, adjustment = 0) {
   const dice = term?.dice ?? (term?.faces ? [term] : roll.dice ?? []);
   const wild = dice.find(die => die.constructor?.name === "WildDie" || die.denomination === "w" || die.options?.flavor === "Wild Die");
   if (dice.filter(die => die.total === 1).length > dice.length / 2 && (!wild || wild.total === 1)) return 0;
-  const total = roll.total + (Number(message.flags["swade-tools"]?.gmmod) || 0) + adjustment;
+  const kept = cast.rateOfFire > 1 && term?.rolls?.filter((_, i) => term.results?.[i]?.active);
+  const traitTotal = kept?.length ? Math.max(...kept.map(die => die.total)) + roll.total - term.total : roll.total;
+  const total = traitTotal + (Number(message.flags["swade-tools"]?.gmmod) || 0) + adjustment;
   const target = cast.targetNumber ?? roll.targetNumber ?? 4;
   return Math.max(0, Math.floor((total - target) / 4) + 1);
 }

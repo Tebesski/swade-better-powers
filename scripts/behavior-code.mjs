@@ -16,7 +16,8 @@ async function executable(entry) {
     if (!entry.system.macroUuid.trim()) return null;
     const macro = await foundry.utils.fromUuid(entry.system.macroUuid);
     if (macro?.documentName !== "Macro") throw new Error(sbsI18n("swade-better-powers.UI.Chooseanexistingmacro_6349c39dc0"));
-    return {signature: [entry.id, macro.uuid, macro.type, macro.command], run: context => macro.execute({...context, speaker: context.message.speaker})};
+    return {signature: [entry.id, macro.uuid, macro.type, macro.command],
+      run: context => macro.execute({...context, speaker: context.message.speaker}, {promptApproval: true})};
   }
   const source = entry.system.script.trim();
   if (!source) return null;

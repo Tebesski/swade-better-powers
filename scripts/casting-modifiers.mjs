@@ -25,8 +25,7 @@ const castingBreakdown = (power, choices, total) => powerPointBreakdown(power.na
 function buildChooser(power, available, selected, changed) {
   const noPowerPoints = noPP(power);
   const panel = document.createElement("div");
-  panel.className = "sbs-casting-modifiers";
-  const presets = document.createElement("div"); presets.className = "presets sbs-power-presets";
+  panel.className = "presets sbs-power-presets sbs-casting-modifiers";
   const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "toggle-list";
   toggle.innerHTML = `<i class="fa-solid fa-caret-right" inert></i> ${sbsI18n("swade-better-powers.UI.ChooseaPowerModifier_de2733d68d")}`;
   const dropdown = document.createElement("div"); dropdown.className = "dropdown collapsed"; dropdown.setAttribute("role", "listbox");
@@ -60,7 +59,7 @@ function buildChooser(power, available, selected, changed) {
     }
   }
   toggle.addEventListener("click", event => {event.preventDefault(); event.stopPropagation(); dropdown.classList.toggle("collapsed"); toggle.querySelector("i").classList.toggle("rotate"); if (!dropdown.classList.contains("collapsed")) list.querySelector("button")?.focus();});
-  dropdown.append(list); presets.append(toggle, dropdown); panel.append(presets, chips, total); refresh();
+  dropdown.append(list); panel.append(toggle, dropdown, chips, total); refresh();
   panel.updateTotal = cost => {total.textContent = noPowerPoints ? `Casting penalty: ${-Math.ceil(Math.max(0, cost) / 2)} · Total cost: ${cost} PP` : `Total cost: ${cost} PP`;};
   return panel;
 }
@@ -90,6 +89,7 @@ function updateNativeCast(app) {
   const cast = rollCast(app.ctx.roll);
   updateCast(cast, power, selected, modifiers.some(mod => mod.sbpPreparation && !mod.ignore), null, available);
   app.sbsCastingTotal = total;
+  Hooks.callAll("swadeBetterPowersPrepareCast", app, cast);
 }
 
 export function installCastingModifiers(wrapMethod) {

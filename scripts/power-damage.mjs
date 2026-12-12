@@ -6,6 +6,7 @@ import {TEMPLATES_ID} from "./template-modifiers.mjs";
 
 const templates = () => game.modules.get(TEMPLATES_ID)?.api;
 const pending = new WeakMap();
+const properties = new WeakMap();
 const BONUS = "sbpExplicitBonus";
 const PLAN = "sbpDamagePlan";
 function dieAmount(formula, actor, max) {
@@ -33,6 +34,18 @@ function damageMods(item, plan) {
   return modifiers;
 }
 
+function getDamageProperties(item, message, action, preview) {
+  const data = {};
+  globalThis.Hooks?.callAll("swadeBetterPowersDamageProperties", item, message, data, {action, preview});
+  return data;
+}
+
+export function prepareCastDamageModifiers(item, message, action, modifiers, preview = false) {
+  const data = getDamageProperties(item, message, action, preview);
+  if (Object.keys(data).length) properties.set(modifiers, {itemUuid: item.uuid, data});
+  return data;
+}
+
 // Reuse the same projection and native damage hooks for both cards and inline target rolls.
 export function getPowerDamageOptions(message, {action = "damage", raise, preview = false} = {}) {
   const cast = getCast(message);
@@ -43,8 +56,10 @@ export function getPowerDamageOptions(message, {action = "damage", raise, previe
   const project = templates()?.projectDamageChanges ?? localProjection;
   const plan = templates()?.getChatDamagePlan?.(item, message, base, changes, {...cast, raises: Math.max(0, castSuccesses(message, cast) - 1)})
     ?? project(changes, base, item.actor);
+  const additionalMods = damageMods(item, plan);
+  const damage = prepareCastDamageModifiers(item, message, action, additionalMods, preview);
   return {formula: plan.formula, hasDamage: base.trim() !== "0" || plan.bonuses.length > 0,
-    options: {dmgOverride: base, additionalMods: damageMods(item, plan)}};
+    options: {dmgOverride: base, additionalMods, ...damage}};
 }
 
 export function wirePowerDamageControls(item, message, card, rollDamage) {
@@ -88,6 +103,7 @@ export function wirePowerDamageControls(item, message, card, rollDamage) {
         const plan = project(changes(), base, actor);
         if (button.hasAttribute("data-sbp-added-damage") && !plan.bonuses.length) return;
         const modifiers = damageMods(item, plan);
+        prepareCastDamageModifiers(item, message, action, modifiers);
         if (rollDamage) await rollDamage(action, modifiers);
         else await game.swade.itemChatCardHelper.handleAction(item, actor, action, {additionalMods: modifiers});
       } catch (error) { report(error); }
@@ -106,7 +122,12 @@ export function wirePowerDamageControls(item, message, card, rollDamage) {
   refresh();
 }
 
-const hasPowerDamage = message => getPowerDamageChanges(message, undefined, {preview: true}).length || getPowerDamageRaiseLevels(message).length;
+function hasPowerDamage(message) {
+  if (getPowerDamageChanges(message, undefined, {preview: true}).length || getPowerDamageRaiseLevels(message).length) return true;
+  const uuid = getCast(message)?.itemUuid;
+  const item = uuid && foundry.utils.fromUuidSync(uuid);
+  return item?.system.damage && Object.keys(getDamageProperties(item, message, "damage", true)).length;
+}
 
 function nativeDamageControls(message, html) {
   if (!message.isContentVisible || !hasPowerDamage(message)) return;
@@ -135,6 +156,11 @@ function nativeDamageControls(message, html) {
 
 export function installPowerDamage() {
   Hooks.on("renderChatMessageHTML", nativeDamageControls);
+  wrapMethod(CONFIG.Item.documentClass.prototype, "rollDamage", function (original, options = {}) {
+    const selected = properties.get(options.additionalMods);
+    if (selected?.itemUuid !== this.uuid) return original(options);
+    return original({...options, ...selected.data, effectFlags: [...new Set([...options.effectFlags ?? [], ...selected.data.effectFlags ?? []])]});
+  });
   if (templates()?.castDamageModifiers) return;
   wrapMethod(CONFIG.Item.documentClass.prototype, "rollDamage", function (original, options = {}) {
     const plan = pending.get(options.additionalMods);
