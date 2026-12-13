@@ -148,6 +148,11 @@ export async function editPowerTimer(effect, {value, units, elapsed}) {
 let expirationPrompt;
 async function resolveExpiration(effect) {
   if (effect.actor.effects.get(effect.id) !== effect) return;
+  const deadline = timing(effect).maintenanceDeadline;
+  if (Number.isFinite(deadline) && game.time.worldTime>=deadline) {
+    await effect.delete({animate:false});
+    return;
+  }
   if (!effect.duration.expired) await effect.update({"duration.expired": true}, {animate: false});
   const {name} = timing(effect);
   const content = document.createElement("p");
@@ -168,10 +173,22 @@ async function resolveExpiration(effect) {
   }
   const periods = Number(effect.flags[MODULE_ID].maintenance || 0) + 1;
   const tags = effect.flags[EFFECTS_ID]?.tags ?? [];
+  const limit = {seconds:null};
+  Hooks.callAll("swadeBetterPowersMaintenanceLimit",effect.actor,effect,limit);
+  const end = deadline ?? (Number.isFinite(limit.seconds) && limit.seconds>0 ? game.time.worldTime+limit.seconds : null);
+  const remaining = end===null ? Infinity : end-game.time.worldTime;
+  if (remaining<=0) {
+    await effect.delete({animate:false});
+    return;
+  }
+  const {units,value} = effect.toObject().duration;
+  const duration = durationRates()[units]*value>remaining ? {units:"seconds",value:remaining,expired:false} : null;
   await effect.update({
     name: sbsI18n("swade-better-powers.UI.Maintining_06bc144528", {p0: (name)}), showIcon: CONST.ACTIVE_EFFECT_SHOW_ICON.CONDITIONAL,
     start: CONFIG.ActiveEffect.documentClass.getEffectStart(), "duration.expired": false,
     [`flags.${MODULE_ID}.maintenance`]: periods,
+    ...(end!==null && {[`flags.${MODULE_ID}.timedPower.maintenanceDeadline`]:end}),
+    ...(duration && {duration}),
     [`flags.${EFFECTS_ID}.tags`]: [...new Set([...tags, MAINTENANCE])]
   }, {animate: false});
   await syncTimerEffects(effect);
@@ -202,7 +219,8 @@ async function checkExpiredPowers() {
     let remaining = timers;
     for (;;) {
       const expired = remaining.find(effect => timing(effect) && !effect.disabled
-        && promptUser(effect)?.isSelf && powerDurationEnded(effect));
+        && promptUser(effect)?.isSelf && (powerDurationEnded(effect) ||
+          Number.isFinite(timing(effect).maintenanceDeadline) && game.time.worldTime>=timing(effect).maintenanceDeadline));
       if (!expired) break;
       await resolveExpiration(expired);
       remaining = [...timedEffects()];

@@ -26,7 +26,9 @@ export function parseDuration(text, seconds = {rounds: 6, minutes: 60, hours: 36
 }
 
 export function powerDuration(item) {
-  return parseDuration(item.system.duration, durationRates());
+  const timing = {duration:parseDuration(item.system.duration,durationRates())};
+  globalThis.Hooks?.callAll?.("swadeBetterPowersBaseDuration",item,timing);
+  return timing.duration;
 }
 
 export function startCast(roll, actor, item, noPP, targetNumber) {

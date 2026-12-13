@@ -239,6 +239,7 @@ async function applyCastEffects({messageId, tokenUuid, choices}, {user}) {
   }
   const toCreate = [];
   for (const effect of effects) {
+    Hooks.callAll("swadeBetterPowersPrepareAppliedEffect",item,cast,effect,{timer});
     const power = effect.flags?.[MODULE_ID];
     const fantasy = effect.flags?.["swade-better-setting"]?.fantasyCompanion;
     if (fantasy?.key) {

@@ -1,7 +1,7 @@
 import {t as sbsI18n} from "./i18n.mjs";
 import {effectsAPI} from "./constants.mjs";
 import {getModifiers, modifierCostLabel, powerPointBreakdown} from "./powers-data.mjs";
-import {noPP, preparation} from "./power-rules.mjs";
+import {castingPenalty, noPP, preparation} from "./power-rules.mjs";
 import {installCastingChat} from "./casting-chat.mjs";
 import {rollCast, updateCast} from "./cast-results.mjs";
 import {importSwadeTools} from "./tools-imports.mjs";
@@ -60,7 +60,7 @@ function buildChooser(power, available, selected, changed) {
   }
   toggle.addEventListener("click", event => {event.preventDefault(); event.stopPropagation(); dropdown.classList.toggle("collapsed"); toggle.querySelector("i").classList.toggle("rotate"); if (!dropdown.classList.contains("collapsed")) list.querySelector("button")?.focus();});
   dropdown.append(list); panel.append(toggle, dropdown, chips, total); refresh();
-  panel.updateTotal = cost => {total.textContent = noPowerPoints ? `Casting penalty: ${-Math.ceil(Math.max(0, cost) / 2)} · Total cost: ${cost} PP` : `Total cost: ${cost} PP`;};
+  panel.updateTotal = cost => {total.textContent = noPowerPoints ? `Casting penalty: ${castingPenalty(power,cost)} · Total cost: ${cost} PP` : `Total cost: ${cost} PP`;};
   return panel;
 }
 
@@ -75,7 +75,7 @@ function updateNativeCast(app) {
   const index = modifiers.findIndex(mod => mod.sbsPowerBreakdown);
   if (index >= 0) {
     const penalty = modifiers[index];
-    penalty.value = -Math.ceil(total / 2);
+    penalty.value = castingPenalty(power,total);
     penalty.sbsPowerBreakdown = castingBreakdown(power, choices, cost);
     let prep = modifiers.find(mod => mod.sbpPreparation);
     if (!prep) {

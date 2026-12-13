@@ -24,6 +24,13 @@ export function maintainedPowers(actor) {
 const powerModifier = (actor, item, flag, value) => effectsAPI()?.powerRollModifier?.(actor, item, flag, value) ?? value;
 export const preparation = (actor, item) => powerModifier(actor, item, PREPARATION, 2);
 
+export function castingPenalty(item,cost) {
+  const base = -Math.ceil(Math.max(0,cost)/2);
+  const reduction = {value:0};
+  globalThis.Hooks?.callAll?.("swadeBetterPowersCastingPenaltyRelief",item,reduction);
+  return Math.min(0,base+reduction.value);
+}
+
 export function powerRollModifiers(actor, skill, modifiers, options) {
   const item = options?.item;
   if (options?.sbsResistance || (item?.actor && item.actor.uuid !== actor.uuid)) return;
@@ -52,7 +59,7 @@ export function powerRollModifiers(actor, skill, modifiers, options) {
     }
   }
   if (isPower && noPP(item)) {
-    const penalty = -Math.ceil(castingCost / 2);
+    const penalty = castingPenalty(item,castingCost);
     modifiers.push({label: sbsI18n("swade-better-powers.UI.NoPowerPoints_fbaa49cd57"), value: penalty,
       sbsPowerBreakdown: powerPointBreakdown(item.name, item.system.ppModifiers.cost, [], castingCost)});
   }
