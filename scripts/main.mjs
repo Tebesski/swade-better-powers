@@ -11,6 +11,7 @@ import {getPowerDamageOptions, installPowerDamage, prepareCastDamageModifiers, w
 import {installCastOptions, openCastOptions} from "./cast-options.mjs";
 import {getModifiers, modifierCostLabel} from "./powers-data.mjs";
 import {renderLibraryBehaviors, openModifierEditor, powerChatDescription} from "./power-modifiers.mjs";
+import {ensureArcaneBackground} from "./spellcasting.mjs";
 
 Hooks.once("init", registerBehaviorCode);
 
@@ -23,7 +24,7 @@ Hooks.once("setup", () => {
   installPowerDamage();
   installCastOptions();
   game.modules.get(MODULE_ID).api = Object.freeze({
-    openPowers, openPowerTimers, renderLibraryBehaviors, openModifierEditor, getModifiers, powerChatDescription, renderCastingBreakdown, readPowerFlag, usesNoPowerPoints: noPP, isDurationTracker, getPowerDamageChanges, wirePowerDamageControls,
+    openPowers, openPowerTimers, renderLibraryBehaviors, openModifierEditor, getModifiers, powerChatDescription, renderCastingBreakdown, readPowerFlag, usesNoPowerPoints: noPP, isDurationTracker, getPowerDamageChanges, wirePowerDamageControls, ensureArcaneBackground,
     modifierPenaltyLabel: (item, option) => noPP(item) ? modifierCostLabel(option, true) : undefined,
     getPowerDamageRaiseLevels, getPowerDamageOptions, prepareCastDamageModifiers, openCastOptions, combatModifierOptions, prepareCombatModifierEffects,
     getCastContext: message => {

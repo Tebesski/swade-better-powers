@@ -89,23 +89,29 @@ export function ensureArcaneBackground(edge) {
     owned(actor);
     if (readPowerFlag(actor, "removedSpellcastingSources")?.includes(edge.id)) return;
     const entries = structuredClone(readPowerFlag(actor, "spellcastingEntries") ?? {});
-    if (Object.values(entries).some(e => e.sources?.includes(edge.id))) return;
+    const existing = Object.values(entries).find(e => e.sources?.includes(edge.id));
+    if (existing) return existing;
     const parsed = parseArcaneSkill(edge.system.description);
     const fantasy = game.modules.get("swade-better-setting")?.api?.fantasyCastingEntry?.(edge);
-    const name = parsed && (fantasy?.name ?? parsed.name);
+    const configured = game.modules.get("swade-better-setting")?.api?.arcaneBackground?.(edge);
+    const name = configured?.configured ? configured.entryName : parsed && (fantasy?.name ?? parsed.name);
     const arcane = normalizeName(name ?? GENERAL);
     let entry = spellcastingEntries(actor).find(e => normalizeName(e.arcane) === arcane);
     if (!entry) {
       if (arcane === GENERAL) return;
       const attribute = Object.entries(CONFIG.SWADE.attributes).find(([key, value]) =>
-        [key, game.i18n.localize(value.long)].some(label => normalizeName(label) === normalizeName(parsed.attribute)))?.[0] ?? "";
-      entry = {id: foundry.utils.randomID(), name, arcane: name, trait: parsed.name, attribute};
+        [key, game.i18n.localize(value.long)].some(label => normalizeName(label) === normalizeName(parsed?.attribute)))?.[0] ?? "";
+      entry = {id: foundry.utils.randomID(), name, arcane: name, trait: configured?.trait || parsed?.name || "", attribute,
+        ...(configured?.configured ? {noPowerPoints: configured.noPowerPoints} : {})};
     }
     entries[entry.id] = {...entry, sources: [...new Set([...(entry.sources ?? []), edge.id])]};
     const update = {[entriesFlag]: entries};
-    const maximum = fantasy?.powerPoints ?? 10;
-    if (!actor._source.system.powerPoints?.[entry.arcane]) update[`system.powerPoints.${entry.arcane}`] = {value: maximum, max: maximum};
+    const maximum = configured?.configured ? configured.powerPoints : fantasy?.powerPoints ?? configured?.powerPoints ?? 10;
+    if (!entry.noPowerPoints && !actor._source.system.powerPoints?.[entry.arcane]) {
+      update.system = {powerPoints: {[entry.arcane]: {value: maximum, max: maximum}}};
+    }
     await actor.update(update);
+    return entries[entry.id];
   });
 }
 
