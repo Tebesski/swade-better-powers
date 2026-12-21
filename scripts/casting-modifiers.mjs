@@ -28,8 +28,31 @@ function buildChooser(power, available, selected, changed) {
   panel.className = "presets sbs-power-presets sbs-casting-modifiers";
   const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "toggle-list";
   toggle.innerHTML = `<i class="fa-solid fa-caret-right" inert></i> ${sbsI18n("swade-better-powers.UI.ChooseaPowerModifier_de2733d68d")}`;
-  const dropdown = document.createElement("div"); dropdown.className = "dropdown collapsed"; dropdown.setAttribute("role", "listbox");
+  const dropdown = document.createElement("div"); dropdown.className = "dropdown collapsed";
+  dropdown.hidden = true;
+  toggle.setAttribute("aria-expanded", "false");
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "searchBox";
+  search.autocomplete = "off";
+  search.placeholder = game.i18n.localize("FILES.Search");
+  search.setAttribute("aria-label", sbsI18n("swade-better-powers.UI.SearchPowerModifiers"));
+  search.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
   const list = document.createElement("ol"); list.className = "selections unmarked-list";
+  const empty = document.createElement("li");
+  empty.textContent = sbsI18n("swade-better-powers.UI.NoMatchingPowerModifiers");
+  empty.hidden = true;
+  const groups = [];
+  const setOpen = open => {
+    dropdown.hidden = !open;
+    dropdown.classList.toggle("collapsed", !open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.querySelector("i").classList.toggle("rotate", open);
+  };
   const chips = document.createElement("div"); chips.className = "sbs-chosen-modifiers";
   const total = document.createElement("div"); total.className = "sbs-casting-total";
   const refresh = () => {
@@ -44,6 +67,8 @@ function buildChooser(power, available, selected, changed) {
   };
   for (const modifier of available) {
     const group = document.createElement("li"); group.className = "group-header"; group.textContent = modifier.name; group.dataset.group = modifier.id;
+    const options = [];
+    groups.push({group, options, name: modifier.name.toLocaleLowerCase()});
     list.append(group);
     for (const option of modifier.options) {
       const row = document.createElement("li"); row.className = "modifier"; row.dataset.group = modifier.id;
@@ -52,14 +77,37 @@ function buildChooser(power, available, selected, changed) {
       button.dataset.modifierId = modifier.id; button.dataset.optionId = option.id;
       button.addEventListener("click", event => {
         event.preventDefault(); event.stopPropagation(); selected.set(modifier.id, option.id);
-        dropdown.classList.add("collapsed"); toggle.querySelector("i").classList.remove("rotate");
+        setOpen(false);
+        toggle.focus();
         changed(); refresh();
       });
       row.append(button); list.append(row);
+      options.push({row, label: button.textContent.toLocaleLowerCase()});
     }
   }
-  toggle.addEventListener("click", event => {event.preventDefault(); event.stopPropagation(); dropdown.classList.toggle("collapsed"); toggle.querySelector("i").classList.toggle("rotate"); if (!dropdown.classList.contains("collapsed")) list.querySelector("button")?.focus();});
-  dropdown.append(list); panel.append(toggle, dropdown, chips, total); refresh();
+  search.addEventListener("input", () => {
+    const query = search.value.trim().toLocaleLowerCase();
+    let hasMatches = false;
+    for (const {group, options, name} of groups) {
+      const matchesName = name.includes(query);
+      let hasVisibleOptions = false;
+      for (const {row, label} of options) {
+        row.hidden = !(matchesName || label.includes(query));
+        hasVisibleOptions ||= !row.hidden;
+      }
+      group.hidden = !hasVisibleOptions;
+      hasMatches ||= hasVisibleOptions;
+    }
+    empty.hidden = hasMatches;
+  });
+  toggle.addEventListener("click", event => {
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(dropdown.hidden);
+    if (!dropdown.hidden) search.focus();
+  });
+  list.append(empty);
+  dropdown.append(search, list); panel.append(toggle, dropdown, chips, total); refresh();
   panel.updateTotal = cost => {total.textContent = noPowerPoints ? `Casting penalty: ${castingPenalty(power,cost)} · Total cost: ${cost} PP` : `Total cost: ${cost} PP`;};
   return panel;
 }

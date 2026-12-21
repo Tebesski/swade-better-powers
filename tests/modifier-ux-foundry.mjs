@@ -65,7 +65,15 @@ try {
   console.log("PASS accordion headers, placeholders, text cursor, instant buttons, formatted summary and scroll retention after option/description edits");
   await page.evaluate(async () => {await uxQA.power.sheet.close(); uxQA.pendingRoll = uxQA.actor.rollSkill(uxQA.skill.id, {item: uxQA.power});});
   await page.locator(".sbs-power-presets .toggle-list").click();
-  assert.equal(await page.locator('.sbs-casting-modifiers input[type="search"]').count(), 0);
+  const search = page.getByRole("searchbox", {name: "Search power modifiers"});
+  assert.equal(await search.evaluate(input => input === document.activeElement), true);
+  await search.fill("missing");
+  assert.equal(await page.getByText("No matching power modifiers.").isVisible(), true);
+  await search.fill("AREA protection");
+  assert.equal(await page.locator(".sbs-casting-modifiers .modifier:visible").count(), 2);
+  await search.fill("edited mbt");
+  assert.equal(await page.locator(".sbs-casting-modifiers .modifier:visible").count(), 1);
+  await search.fill("area protection");
   await page.locator('.sbs-casting-modifiers [data-modifier-id="modifier0"][data-option-id="lbt"]').click();
   await page.waitForFunction(() => [...foundry.applications.instances.values()].some(app => app instanceof game.swade.RollDialog && app.sbsCastingTotal === 5));
   await page.locator('.roll-dialog button[type="submit"]').first().click();
@@ -86,7 +94,7 @@ try {
   await card.locator("details.modifiers").evaluate(el => el.open = true);
   await card.scrollIntoViewIfNeeded();
   await card.screenshot({path: "test-results/modifier-ux-chat.png"});
-  console.log("PASS search-free casting choices, nested No PP breakdown, persisted reroll metadata and clean card header");
+  console.log("PASS searchable casting choices, nested No PP breakdown, persisted reroll metadata and clean card header");
   const manual = await page.evaluate(async () => {
     const id = "swade-better-powers";
     await uxQA.power.setFlag(id, "maintained", true);
