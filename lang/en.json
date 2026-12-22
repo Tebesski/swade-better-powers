@@ -242,7 +242,13 @@
       "DescriptionPlaceholder": "Description...",
       "ChooseaPowerModifier_de2733d68d": "Power Modifiers",
       "SearchPowerModifiers": "Search power modifiers",
-      "NoMatchingPowerModifiers": "No matching power modifiers."
+      "NoMatchingPowerModifiers": "No matching power modifiers.",
+      "Trappings": "Trappings",
+      "TrappingSets": "Trapping Sets",
+      "ShowTrappingSets": "Show trapping sets",
+      "AddTrappingSet": "Add Trapping Set",
+      "EditTrappingSet": "Edit Trapping Set",
+      "TrappingListExample": "fire, flame, lava"
     },
     "CastOptions": {
       "Title": "Casting Options",

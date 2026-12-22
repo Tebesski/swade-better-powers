@@ -35,7 +35,9 @@ function damageMods(item, plan) {
 }
 
 function getDamageProperties(item, message, action, preview) {
-  const data = {};
+  const cast = getCast(message);
+  const powerTrappings = cast?.itemUuid === item.uuid ? cast.trappings?.power : undefined;
+  const data = powerTrappings === undefined ? {} : {sbpPowerTrappings: powerTrappings};
   globalThis.Hooks?.callAll("swadeBetterPowersDamageProperties", item, message, data, {action, preview});
   return data;
 }

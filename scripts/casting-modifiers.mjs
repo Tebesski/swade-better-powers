@@ -5,6 +5,7 @@ import {castingPenalty, noPP, preparation} from "./power-rules.mjs";
 import {installCastingChat} from "./casting-chat.mjs";
 import {rollCast, updateCast} from "./cast-results.mjs";
 import {importSwadeTools} from "./tools-imports.mjs";
+import {createCastTrappingFields, renderCastTrappings} from "./trappings.mjs";
 
 export function selectedChoices(power, selected) {
   return selected.size ? resolveChoices(getModifiers(power), selected) : [];
@@ -114,6 +115,7 @@ function buildChooser(power, available, selected, changed) {
 
 function updateNativeCast(app) {
   const power = app.ctx.item;
+  const cast = rollCast(app.ctx.roll);
   const selected = app.sbsPowerChoices;
   const available = app.sbpAvailableModifiers;
   const choices = resolveChoices(available, selected);
@@ -130,11 +132,10 @@ function updateNativeCast(app) {
       prep = {label: sbsI18n("swade-better-powers.UI.PowerPreparation_956c4a395e"), value: 2, ignore: true, sbpPreparation: true};
       modifiers.splice(index, 0, prep);
     }
-    prep.value = preparation(app.ctx.actor, power);
+    prep.value = preparation(app.ctx.actor, power, cast.trappings?.power);
     if (!prep.value) prep.ignore = true;
     effectsAPI()?.setPowerPreparation?.(app.ctx.roll, !prep.ignore);
   }
-  const cast = rollCast(app.ctx.roll);
   updateCast(cast, power, selected, modifiers.some(mod => mod.sbpPreparation && !mod.ignore), null, available);
   app.sbsCastingTotal = total;
   Hooks.callAll("swadeBetterPowersPrepareCast", app, cast);
@@ -154,6 +155,8 @@ export function installCastingModifiers(wrapMethod) {
   });
   Hooks.on("renderApplicationV2", (app, root) => {
     if (!(app instanceof RollDialog)) return;
+    const cast = rollCast(app.ctx.roll);
+    if (cast && app.ctx.item?.type === "power") renderCastTrappings(app, root, cast, () => updateNativeCast(app));
     const prepIndex = app.modifiers.findIndex(mod => mod.sbpPreparation);
     const prep = root.querySelector(`input[data-index="${prepIndex}"]`);
     if (prep && prepIndex >= 0) {
@@ -187,7 +190,10 @@ export async function installToolsCastingModifiers(wrapMethod) {
     const power = dialogs.get(app);
     const root = html[0] ?? html;
     const anchor = root.querySelector("#mod")?.closest(".swadetools-mod-add");
-    if (!power || !anchor || root.querySelector(".sbs-casting-modifiers")) return;
+    if (!power || !anchor || root.querySelector(".sbp-cast-trappings")) return;
+    const trappings = createCastTrappingFields(power, () => root.sbpTrappings, changes => { root.sbpTrappings = changes; });
+    trappings.classList.add("roll-dialog");
+    anchor.after(trappings);
     if (noPP(power) && !root.querySelector(".sbp-tools-preparation")) {
       const row = document.createElement("label");
       row.className = "swadetools-mod-add sbp-tools-preparation";
@@ -218,6 +224,7 @@ export async function installToolsCastingModifiers(wrapMethod) {
       charRoll.sbpPrepared = root.querySelector(".sbp-tools-preparation input")?.checked;
       charRoll.sbpChoices = selected;
       charRoll.sbpForm = root;
+      charRoll.sbpTrappings = root.sbpTrappings;
     }
     const result = await original(html, charRoll, actionType);
     if (["damage", "resist"].includes(actionType) || !selected) return result;

@@ -27,6 +27,8 @@ Hooks.once("setup", () => {
     openPowers, openPowerTimers, renderLibraryBehaviors, openModifierEditor, getModifiers, powerChatDescription, renderCastingBreakdown, readPowerFlag, usesNoPowerPoints: noPP, isDurationTracker, getPowerDamageChanges, wirePowerDamageControls, ensureArcaneBackground,
     modifierPenaltyLabel: (item, option) => noPP(item) ? modifierCostLabel(option, true) : undefined,
     getPowerDamageRaiseLevels, getPowerDamageOptions, prepareCastDamageModifiers, openCastOptions, combatModifierOptions, prepareCombatModifierEffects,
+    canEditCastTrappings: (actor, {item, sbsResistance}) => !sbsResistance && item?.type === "power"
+      && (!item.actor || item.actor.uuid === actor.uuid),
     getCastContext: message => {
       const cast = getCast(message);
       const successes = cast && castSuccesses(message, cast);

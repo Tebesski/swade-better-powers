@@ -3,6 +3,7 @@ import {MODULE_ID, report} from "./constants.mjs";
 import {castEffectTargetUuids} from "./effect-targets.mjs";
 import {usesTargetRows} from "../../swade-better-setting/scripts/chat-target-data.mjs";
 import {getModifiers, getPowerRaises} from "./powers-data.mjs";
+import {insertTrappingSets} from "./trappings.mjs";
 import {EFFECT_MODES, isChatEffect} from "./behavior-data.mjs";
 import {castSuccesses, getCast, powerDuration, protectedCastSuccesses} from "./cast-results.mjs";
 import {modifierOptionPatch} from "./cast-options.mjs";
@@ -153,6 +154,7 @@ async function renderEffectEditor(app, root) {
   section.className = "sbp-apply-effects";
   if (anchor) anchor.after(section);
   else properties.append(section);
+  insertTrappingSets(item, section);
   const config = effectConfig(item);
   section.innerHTML = await foundry.applications.handlebars.renderTemplate(TEMPLATE, config);
   section.addEventListener("change", event => {

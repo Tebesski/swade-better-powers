@@ -21,8 +21,8 @@ export function maintainedPowers(actor) {
   const maintained = actor.itemTypes.power.filter(item => readPowerFlag(item, "maintained"));
   return maintained.length ? maintained.filter(noPPForActor(actor)) : maintained;
 }
-const powerModifier = (actor, item, flag, value) => effectsAPI()?.powerRollModifier?.(actor, item, flag, value) ?? value;
-export const preparation = (actor, item) => powerModifier(actor, item, PREPARATION, 2);
+const powerModifier = (actor, item, flag, value, trappings) => effectsAPI()?.powerRollModifier?.(actor, item, flag, value, trappings) ?? value;
+export const preparation = (actor, item, trappings) => powerModifier(actor, item, PREPARATION, 2, trappings);
 
 export function castingPenalty(item,cost) {
   const base = -Math.ceil(Math.max(0,cost)/2);
@@ -153,9 +153,10 @@ export async function installToolsPowerRules(wrapMethod) {
     powerRollModifiers(this.actor, this.skillName, mods, {item: this.item, sbsPowerCost: cost});
     // Tools puts the global NPP modifier into its own numeric modifier input.
     const native = game.settings.get("swade", "noPowerPoints") ? -Math.ceil(this.item.system.pp / 2) : 0;
-    const prepared = this.sbpPrepared && noPP(this.item) ? preparation(this.actor, this.item) : 0;
+    const prepared = this.sbpPrepared && noPP(this.item) ? preparation(this.actor, this.item, this.sbpTrappings?.power) : 0;
     const roll = await original(die, wild, Number(modifier || 0) - native + prepared + mods.reduce((sum, mod) => sum + mod.value, 0), rof);
     const cast = startCast(roll, this.actor, this.item, noPP(this.item), this.targetNumber);
+    if (this.sbpTrappings) cast.trappings = this.sbpTrappings;
     updateCast(cast, this.item, this.sbpChoices, prepared !== 0, this.sbpForm);
     effectsAPI()?.setPowerPreparation?.(roll, prepared !== 0);
     if (noPP(this.item)) roll.options.sbsPowerBreakdown = this.sbsPowerBreakdown

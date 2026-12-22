@@ -109,7 +109,7 @@
 .sbs-chosen-modifiers button { width: auto; padding: 2px 5px; font-size: 12px; }
 .sbs-casting-total { margin: 5px 0; font-size: 13px; }
 .sbs-power-presets .dropdown { z-index: 10; }
-.sbs-casting-modifiers [hidden] { display: none !important; }
+.sbs-power-presets [hidden] { display: none !important; }
 
 .sbs-npp-breakdown { margin: 4px 0; padding-left: 18px; list-style: disc; }
 .sbs-npp-breakdown > li { margin: 2px 0; }
@@ -179,10 +179,10 @@
 .sbs-power-picker [hidden] { display: none !important; }
 :is(.sbs-power-picker, .sbs-modifiers-tab, .sbs-casting-modifiers, .sbs-powers, .sbs-entry-settings, .sbp-power-timers, .sbp-apply-effects, .sbp-dialog, .sbp-library-automation) :is(button, a, button i, a i) { transition: none !important; animation: none !important; }
 .sbs-power-presets { position: relative; }
-.sbs-casting-modifiers.sbs-power-presets .dropdown { width: 100%; box-sizing: border-box; transition: none; }
-.sbs-casting-modifiers.sbs-power-presets .selections { width: 100%; box-sizing: border-box; padding: 4px; }
-.sbs-casting-modifiers.sbs-power-presets .modifier { width: auto; margin: 0; padding: 4px; }
-.sbs-casting-modifiers.sbs-power-presets .modifier button {
+.presets.sbs-power-presets .dropdown { width: 100%; box-sizing: border-box; transition: none; }
+.presets.sbs-power-presets .selections { width: 100%; box-sizing: border-box; padding: 4px; }
+.presets.sbs-power-presets .modifier { width: auto; margin: 0; padding: 4px; }
+.presets.sbs-power-presets .modifier button {
   width: 100%;
   height: auto;
   min-height: var(--input-height);
@@ -204,3 +204,15 @@
 .sbp-modifier-buttons { display: flex; align-items: center; }
 
 .sbp-library-behaviors { display: grid; gap: 4px; }
+.sbp-trapping-field { display: grid; gap: .25rem; margin-block: .35rem; }
+.sbp-trapping-input { position: relative; }
+.sbp-trapping-input > input { padding-inline-end: calc(var(--input-height, 32px) + .25rem); }
+.sbp-trapping-input > .sbp-trapping-toggle {
+  position: absolute; inset-block: 0; inset-inline-end: 0;
+  width: var(--input-height, 32px); height: 100%; padding: 0; border: 0; background: transparent;
+}
+.sbp-trapping-toggle .rotate { rotate: 90deg; }
+.sbp-trapping-picker [aria-selected="true"] { background: var(--color-hover-bg, rgb(127 127 127 / 20%)); }
+.sbp-trapping-set { display: flex; align-items: center; gap: .35rem; margin-bottom: .35rem; }
+.sbp-trapping-set > span { flex: 1; overflow-wrap: anywhere; }
+.sbp-trapping-set > button { flex: 0 0 auto; width: auto; }
