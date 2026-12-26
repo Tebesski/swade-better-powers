@@ -1,12 +1,11 @@
 import {t as sbsI18n} from "./i18n.mjs";
 import {MODULE_ID, report} from "./constants.mjs";
 import {castEffectTargetUuids} from "./effect-targets.mjs";
-import {usesTargetRows} from "../../swade-better-setting/scripts/chat-target-data.mjs";
-import {getModifiers, getPowerRaises} from "./powers-data.mjs";
+import {escapeHTML as E, getModifiers, getPowerRaises} from "./powers-data.mjs";
 import {insertTrappingSets} from "./trappings.mjs";
 import {EFFECT_MODES, isChatEffect} from "./behavior-data.mjs";
 import {castSuccesses, getCast, powerDuration, protectedCastSuccesses} from "./cast-results.mjs";
-import {modifierOptionPatch} from "./cast-options.mjs";
+import {modifierOptionPatch, promptCastOptions} from "./cast-options.mjs";
 import {noPP} from "./powers-data.mjs";
 import {trackPowerDuration} from "./maintenance.mjs";
 import {durationRates, resolvePowerDuration} from "./durations.mjs";
@@ -42,13 +41,13 @@ function effectConfig(item) {
   const raised = effectReferences(config.raised);
   const raises = getPowerRaises(item).map(({level, changes}) => ({level, effects: linkedEffects(changes)}))
     .filter(raise => raise.effects.length);
-  const coreProtection = !base.length && !raised.length && !raises.length && coreArcaneProtection(item)
-    && !item.effects.some(effect => effect.type === "base") ? item : null;
-  const fantasy = !item.getFlag(MODULE_ID, FLAG) && !raises.length
+  const builtIn = !base.length && !raised.length && !raises.length;
+  const coreProtection = builtIn && coreArcaneProtection(item) ? item : null;
+  const fantasy = builtIn && !coreProtection
     ? game.modules.get("swade-better-setting")?.api?.fantasyPower?.(item) : null;
   return {
     base, raised, raises, coreProtection, fantasy,
-    raiseLevels: [...new Set([...(raised.length ? [1] : []), ...raises.map(raise => raise.level)])].sort((a, b) => a - b),
+    raiseLevels: [...new Set([...(raised.length || coreProtection || fantasy?.hasRaise ? [1] : []), ...raises.map(raise => raise.level)])].sort((a, b) => a - b),
     raisedMode: config.modes?.raised ?? "replace", modes: EFFECT_MODES,
     modifiers: getModifiers(item).map(modifier => ({
       id: modifier.id, name: modifier.name, options: modifier.options.map(option => {
@@ -108,7 +107,7 @@ function chosenEffects(config, choices, target) {
   if (config.fantasy && !modifiers.some(option => option.mode === "replace")) {
     const {key} = config.fantasy;
     const option = choices.modifierOptions?.[`fc-${key}`] ?? (key === "deflection" ? "melee" : undefined);
-    const effect = config.fantasy.effect({raised: selectedRaise > 0, option, target});
+    const effect = config.fantasy.effect({raised: selectedRaise > 0, option, target, subject: choices.subject, modifiers: choices.modifierOptions});
     if (effect) primary.push(effect);
   }
   const sources = [...primary, ...modifiers.flatMap(option => [
@@ -157,6 +156,25 @@ async function renderEffectEditor(app, root) {
   insertTrappingSets(item, section);
   const config = effectConfig(item);
   section.innerHTML = await foundry.applications.handlebars.renderTemplate(TEMPLATE, config);
+  if (config.coreProtection) {
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = sbsI18n("swade-better-powers.UI.WardHint");
+    section.querySelector("legend").after(hint);
+  }
+  if (item.actor?.isOwner && (config.coreProtection || config.fantasy || config.base.length || config.raiseLevels.length
+    || config.modifiers.some(modifier => modifier.options.some(option => option.hasEffects)))) {
+    const apply = document.createElement("button");
+    apply.type = "button";
+    apply.textContent = sbsI18n("swade-better-powers.UI.ApplyWithoutRoll");
+    apply.addEventListener("click", async () => {
+      apply.disabled = true;
+      try { await applyWithoutRoll(item); }
+      catch (error) { report(error); }
+      finally { apply.disabled = false; }
+    });
+    section.querySelector("legend").after(apply);
+  }
   section.addEventListener("change", event => {
     const mode = event.target.closest("[data-effect-mode]");
     if (!mode) return;
@@ -199,7 +217,83 @@ async function renderEffectEditor(app, root) {
   }
 }
 
-async function applyCastEffects({messageId, tokenUuid, choices}, {user}) {
+function recoverable(actor, selected) {
+  const allowed = ["shaken", "distracted", "vulnerable"];
+  if (selected.modifierOptions?.stunned) allowed.push("stunned");
+  return allowed.filter(id => actor.statuses?.has(id));
+}
+
+async function recipientChoices(config, selected, token) {
+  const key = config.fantasy?.key;
+  if (key === "smite" || key === "boostlower-trait") {
+    const weapon = key === "smite";
+    const entries = (token.actor.itemTypes?.[weapon ? "weapon" : "skill"] ?? [])
+      .map(doc => [doc.id, doc.name]).sort((a, b) => a[1].localeCompare(b[1]));
+    if (weapon && !entries.length) {
+      ui.notifications.warn(sbsI18n("swade-better-powers.UI.NoWeapon"));
+      return;
+    }
+    if (!weapon) {
+      const attributes = {agility: "Agi", smarts: "Sma", spirit: "Spr", strength: "Str", vigor: "Vig"};
+      entries.unshift(...Object.entries(attributes).map(([id, code]) => [id, game.i18n.localize(`SWADE.Attr${code}`)]));
+    }
+    const content = `<label>${E(sbsI18n(weapon ? "swade-better-powers.UI.SmiteWeapon" : "swade-better-powers.UI.AffectedTrait"))}
+      <select name="subject">${entries.map(([id, name]) => `<option value="${E(id)}">${E(name)}</option>`).join("")}</select></label>`;
+    const subject = await foundry.applications.api.DialogV2.prompt({window: {title: token.name}, classes: ["sbp-dialog"],
+      content, rejectClose: false, ok: {label: sbsI18n("swade-better-powers.CastOptions.Apply"),
+        callback: (_event, button) => button.form.elements.subject.value}});
+    if (!subject) return;
+    const next = config.fantasy.effect({raised: selected.raise > 0, option: selected.modifierOptions?.[`fc-${key}`],
+      target: token.actor, subject, modifiers: selected.modifierOptions})?.data?.flags?.["swade-better-setting"]?.fantasyCompanion;
+    const weaker = next && token.actor.effects?.some(entry => {
+      const current = entry.flags?.["swade-better-setting"]?.fantasyCompanion;
+      return entry.active && current?.key === key && current.subject === subject && current.lowering === next.lowering
+        && (Math.abs(current.value ?? current.delta) > Math.abs(next.value ?? next.delta) || current.greater && !next.greater);
+    });
+    if (weaker && !await foundry.applications.api.DialogV2.confirm({window: {title: token.name}, rejectClose: false,
+      content: `<p>${E(sbsI18n("swade-better-powers.UI.ReplaceStronger"))}</p>`})) return;
+    return {...selected, subject};
+  }
+  if (config.fantasy?.key !== "relief" || selected.modifierOptions?.["fc-relief"] !== "recover") return selected;
+  const available = recoverable(token.actor, selected);
+  if (!available.length) {
+    ui.notifications.warn(sbsI18n("swade-better-powers.UI.NoRecovery"));
+    return;
+  }
+  const count = selected.raise > 0 ? 2 : 1;
+  const content = `<div class="standard-form"><strong>${E(token.name)}</strong>
+    <p>${E(sbsI18n("swade-better-powers.UI.RecoverCount", {count}))}</p>
+    ${available.map((id, i) => {
+      const status = CONFIG.statusEffects.find(s => s.id === id);
+      return `<label><input type="checkbox" name="recover" value="${id}" ${i < count ? "checked" : ""}> ${E(game.i18n.localize(status?.name ?? status?.label ?? id))}</label>`;
+    }).join("")}</div>`;
+  const recover = await foundry.applications.api.DialogV2.prompt({window: {title: token.name}, classes: ["sbp-dialog"],
+    content, rejectClose: false, ok: {label: sbsI18n("swade-better-powers.CastOptions.Apply"),
+      callback: (_event, button) => new FormData(button.form).getAll("recover")}});
+  if (recover?.length > count && !await foundry.applications.api.DialogV2.confirm({window: {title: token.name}, rejectClose: false,
+    content: `<p>${E(sbsI18n("swade-better-powers.UI.RecoverExtra", {count}))}</p>`})) return;
+  if (recover?.length) return {...selected, recover};
+}
+
+// The sheet action runs locally with the user's own permissions. No fabricated
+// chat messages, PP expenditure, success triggers, or privileged socket calls.
+export async function applyWithoutRoll(item) {
+  const targets = [...new Map(Array.from(game.user.targets, token => [token.actor?.uuid, token.document])).values()];
+  if (!item.actor?.isOwner || !targets.length || targets.some(token => !token.actor?.isOwner)) {
+    return ui.notifications.warn(sbsI18n("swade-better-powers.UI.TargetOwned"));
+  }
+  const selected = await promptCastOptions(item, {}, targets.map(token => token.name).join(", "));
+  if (!selected) return;
+  const config = effectConfig(item);
+  const cast = {id: foundry.utils.randomID(), actorUuid: item.actor.uuid, itemUuid: item.uuid, modifierOptions: selected.choices};
+  for (const token of targets) {
+    if (!token.actor?.isOwner || !item.actor.isOwner) continue;
+    const options = await recipientChoices(config, {raise: selected.raise, modifierOptions: selected.choices}, token);
+    if (options) await applyToToken({item, token, config, cast, user: game.user, selected: options});
+  }
+}
+
+export async function applyCastEffects({messageId, tokenUuid, choices, manual}, {user}) {
   const message = game.messages.get(messageId);
   const cast = message && getCast(message);
   if (!cast || (!user.isGM && (message.author.id !== user.id || message.blind))) throw new Error(sbsI18n("swade-better-powers.UI.Youcannotapplyeffectsfromthis_2fa62b5b03"));
@@ -210,23 +304,43 @@ async function applyCastEffects({messageId, tokenUuid, choices}, {user}) {
   const scene = game.scenes.get(message.speaker?.scene) ?? canvas.scene;
   if (!castEffectTargetUuids(message, scene).includes(tokenUuid)) throw new Error(sbsI18n("swade-better-powers.UI.Thistokenwasnottargetedby_9ad1fe3e48"));
   const protectedSuccesses = protectedCastSuccesses(message, cast, token);
-  if (protectedSuccesses === 0) throw new Error(sbsI18n("swade-better-powers.UI.ArcaneProtectionBlocked"));
   const config = effectConfig(item);
   const successes = protectedSuccesses ?? castSuccesses(message, cast);
   const guard = {allowed:true};
   Hooks.callAll("swadeBetterPowersCheckEffectApplication", item, cast, successes, guard);
   if (!guard.allowed) throw new Error(guard.reason || sbsI18n("swade-better-powers.UI.Noeffectisconfiguredforthe_42ae681624"));
-  if ((config.coreProtection || config.fantasy) && !successes) throw new Error(config.fantasy
-    ? sbsI18n("swade-better-powers.FantasyCastFailed") : sbsI18n("swade-better-powers.UI.ArcaneProtectionFailed"));
-  const selected = config.fantasy ? {...choices, raise: successes - 1, modifierOptions: cast.modifierOptions}
-    : config.coreProtection ? {...choices, raise: successes - 1}
-    : protectedSuccesses == null ? choices : {...choices, raise: Math.min(Number(choices.raise ?? 0), protectedSuccesses - 1)};
+  // A roll suggests the initial choice. An explicit choice, including Normal,
+  // survives a failed roll or a target's ward. Automatic triggers still use the roll.
+  const saved = message.getFlag(MODULE_ID, "effectChoices");
+  const selected = manual && choices ? choices : saved?.messageId === message.id ? castChoices(message, cast, config)
+    : {...(choices ?? castChoices(message, cast, config))};
+  if (!manual && saved?.messageId !== message.id && protectedSuccesses != null) {
+    selected.raise = config.raiseLevels.findLast(level => level < successes) ?? 0;
+  }
+  return applyToToken({item, token, config, cast: {...cast, modifierOptions: selected.modifierOptions}, user,
+    selected: {...selected, recover: choices?.recover, subject: choices?.subject}, message});
+}
+
+async function applyToToken({item, token, config, cast, user, selected, message}) {
   const sources = chosenEffects(config, selected, token.actor);
   if (!sources.length) throw new Error(sbsI18n("swade-better-powers.UI.Noeffectisconfiguredforthe_42ae681624"));
-  const effects = await prepareEffectSources(sources, {item, user});
-  if (!effects.length) return false;
-  const duration = (cast.noPP || noPP(item))
-    ? resolvePowerDuration(cast.duration ?? powerDuration(item), cast.durationChanges, Math.max(0, successes - 1), durationRates()) : null;
+  const effects = await prepareEffectSources(sources.filter(source => !source.recover && source.key !== "stun"), {item, user});
+  let changed = false;
+  for (const source of sources) {
+    if (source.recover && Array.isArray(selected.recover)) {
+      for (const id of recoverable(token.actor, selected)) {
+        if (!selected.recover.includes(id)) continue;
+        await token.actor.toggleStatusEffect(id, {active: false});
+        changed = true;
+      }
+    } else if (source.key === "stun") {
+      await token.actor.toggleStatusEffect("stunned", {active: true});
+      changed = true;
+    }
+  }
+  if (!effects.length) return changed;
+  const duration = message && (cast.noPP || noPP(item))
+    ? resolvePowerDuration(cast.duration ?? powerDuration(item), cast.durationChanges, selected.raise ?? 0, durationRates()) : null;
   const timer = duration && await trackPowerDuration(message, {...cast, duration}, {restoreMissing: true, item});
   if (timer) {
     const {start, duration} = timer.toObject();
@@ -248,9 +362,20 @@ async function applyCastEffects({messageId, tokenUuid, choices}, {user}) {
       fantasy.cast = cast.id;
       const previous = token.actor.effects.find(entry => {
         const marker = entry.flags?.["swade-better-setting"]?.fantasyCompanion;
-        return marker?.key === fantasy.key && marker.cast === cast.id;
+        if (marker?.key !== fantasy.key) return false;
+        if (fantasy.subject) return marker.subject === fantasy.subject && marker.lowering === fantasy.lowering;
+        return marker.cast === cast.id;
       });
-      if (previous) continue;
+      if (previous) {
+        // Reapplying a corrected choice replaces this cast's effect in place.
+        const {start, ...patch} = effect;
+        if (previous.flags["swade-better-setting"].fantasyCompanion.cast !== cast.id) {
+          patch.start = start;
+          if (!power?.powerTimer && previous.flags[MODULE_ID]?.powerTimer) patch[`flags.${MODULE_ID}.-=powerTimer`] = null;
+        }
+        await previous.update(patch);
+        continue;
+      }
     }
     if (!power?.arcaneProtection) { toCreate.push(effect); continue; }
     Hooks.callAll("swadeBetterPowersAdjustArcaneProtection",item,cast,effect);
@@ -292,7 +417,8 @@ function renderEffectControls(message, html) {
   if (!cast || !message.isContentVisible || (!message.isAuthor && !game.user.isGM)) return;
   const item = foundry.utils.fromUuidSync(cast.itemUuid);
   if (item?.type !== "power" || !item.actor?.isOwner) return;
-  if (!usesTargetRows({item, context: message.getFlag("swade-better-effects", "context") ?? {}})) return;
+  const context = message.getFlag("swade-better-effects", "context") ?? {};
+  if (context.opposition || context.response) return;
   const config = effectConfig(item);
   const variants = Boolean(config.raiseLevels.length || config.modifiers.some(modifier => modifier.options.some(option => option.hasEffects)));
   if (!config.base.length && !config.coreProtection && !config.fantasy && !variants) return;
@@ -332,7 +458,7 @@ function renderEffectControls(message, html) {
   let choices = localChoices.get(message) ?? castChoices(message, cast, config);
   let busy = false;
   const refresh = () => {
-    const disabled = String(busy || !chosenEffects(config, choices).length);
+    const disabled = String(busy);
     for (const apply of applyControls) apply.setAttribute("aria-disabled", disabled);
     options.disabled = busy || !variants;
   };
@@ -342,16 +468,30 @@ function renderEffectControls(message, html) {
     if (busy || !message.isContentVisible) return;
     busy = true;
     refresh();
-    try { await action(); }
+    try { await action(event); }
     catch (error) { report(error); }
     finally { busy = false; refresh(); }
   };
   for (const apply of applyControls) {
-    const handler = run(async () => {
-      if (!chosenEffects(config, choices).length) return;
+    const handler = run(async event => {
       const token = foundry.utils.fromUuidSync(apply.dataset.tokenUuid);
       if (!token?.actor) throw new Error(sbsI18n("swade-better-powers.UI.Thistargetisnolongeravailable_b7ae36984d"));
       const request = {messageId: message.id, tokenUuid: token.uuid, choices};
+      const successes = protectedCastSuccesses(message, cast, token) ?? castSuccesses(message, cast);
+      const saved = message.getFlag(MODULE_ID, "effectChoices")?.messageId === message.id;
+      const key = config.fantasy?.key;
+      const chooseMode = ["deflection", "confusion", "slothspeed", "relief", "boostlower-trait"].includes(key)
+        && !choices.modifierOptions?.[`fc-${key}`] && !(successes > 1 && ["deflection", "confusion"].includes(key));
+      if (event.shiftKey || (!successes && !saved) || chooseMode ||
+          (!["smite", "boostlower-trait"].includes(key) && !chosenEffects(config, choices, token.actor).length)) {
+        const defaults = saved ? choices : {...choices, raise: Math.max(0, successes - 1)};
+        const result = await promptCastOptions(item, defaults, token.name, !successes);
+        if (!result) return;
+        request.manual = true;
+        request.choices = {raise: result.raise, modifierOptions: result.choices};
+      }
+      request.choices = await recipientChoices(config, request.choices, token);
+      if (!request.choices) return;
       if (token.actor.isOwner) await applyCastEffects(request, {user: game.user});
       else if (game.users.activeGM) await game.users.activeGM.query(QUERY, request);
       else throw new Error(sbsI18n("swade-better-powers.UI.AnactiveGMisneededto_c758fbf44c"));

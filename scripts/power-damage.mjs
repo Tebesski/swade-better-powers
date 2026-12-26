@@ -1,10 +1,10 @@
 import {t as sbsI18n} from "./i18n.mjs";
-import {applyDamageAdjustment, damagePlan, damageState} from "../../swade-better-setting/scripts/damage-dice.mjs";
 import {report, wrapMethod} from "./constants.mjs";
 import {castSuccesses, getCast, getPowerDamageChanges, getPowerDamageRaiseLevels} from "./cast-results.mjs";
 import {TEMPLATES_ID} from "./template-modifiers.mjs";
 
 const templates = () => game.modules.get(TEMPLATES_ID)?.api;
+const localDice = import.meta.url.startsWith("file:") ? await import("../../swade-better-setting/scripts/damage-dice.mjs") : null;
 const pending = new WeakMap();
 const properties = new WeakMap();
 const BONUS = "sbpExplicitBonus";
@@ -20,6 +20,7 @@ function dieAmount(formula, actor, max) {
 
 // This path also runs in worlds where Better Templates is disabled.
 function localProjection(changes, base, actor) {
+  const {applyDamageAdjustment, damagePlan, damageState} = localDice ?? game.modules.get("swade-better-setting").api.damageDice;
   const state = damageState(base);
   for (const {source, change} of changes) {
     applyDamageAdjustment(state, change, source, (formula, max) => dieAmount(formula, actor, max));
@@ -49,12 +50,12 @@ export function prepareCastDamageModifiers(item, message, action, modifiers, pre
 }
 
 // Reuse the same projection and native damage hooks for both cards and inline target rolls.
-export function getPowerDamageOptions(message, {action = "damage", raise, preview = false} = {}) {
+export function getPowerDamageOptions(message, {action = "damage", raise, preview = false, manual = false} = {}) {
   const cast = getCast(message);
   const item = cast?.itemUuid && foundry.utils.fromUuidSync(cast.itemUuid);
   if (!item?.actor) return null;
   const base = item.system.actions?.additional?.[action]?.override || item.system.damage || "0";
-  const changes = getPowerDamageChanges(message, raise, {preview});
+  const changes = getPowerDamageChanges(message, raise, {preview, manual});
   const project = templates()?.projectDamageChanges ?? localProjection;
   const plan = templates()?.getChatDamagePlan?.(item, message, base, changes, {...cast, raises: Math.max(0, castSuccesses(message, cast) - 1)})
     ?? project(changes, base, item.actor);

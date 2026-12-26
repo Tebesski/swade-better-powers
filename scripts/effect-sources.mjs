@@ -1,5 +1,4 @@
 import {t as sbsI18n} from "./i18n.mjs";
-import {isBasicSwadePack} from "../../swade-better-setting/scripts/compendium-sources.mjs";
 import {EFFECTS_ID, MAINTENANCE, MODULE_ID} from "./constants.mjs";
 import {isDurationTracker} from "./maintenance.mjs";
 
@@ -28,12 +27,19 @@ export async function pickEffect() {
   for (const actor of game.actors.filter(actor => actor.visible)) {
     addGroup(actor.name, [...embedded(actor), ...actor.items.flatMap(item => embedded(item))]);
   }
-  const packs = game.packs.filter(pack => pack.documentName === "Item" && pack.visible && !isBasicSwadePack(pack));
-  const results = await Promise.allSettled(packs.map(async pack => {
-    const index = await pack.getIndex({fields: ["type", "effects"]});
-    return [pack.title, index.contents.flatMap(doc => embedded(doc, pack.getUuid(doc._id)))];
-  }));
-  for (const result of results) if (result.status === "fulfilled") addGroup(...result.value);
+  const setting = game.modules.get("swade-better-setting")?.api;
+  const packs = game.packs.filter(pack => pack.documentName === "Item" && pack.visible && !setting?.isBasicSwadePack?.(pack));
+  const fields = ["type", "effects"];
+  const results = await (setting?.readPackIndexes?.(packs, fields) ?? Promise.allSettled(packs.map(pack => pack.getIndex({fields}))));
+  const groups = [];
+  for (const [i, result] of results.entries()) {
+    if (result.status !== "fulfilled") continue;
+    const pack = packs[i];
+    groups.push({label: pack.title, rows: result.value.contents.flatMap(doc => embedded(doc, pack.getUuid(doc._id))
+      .map(([name, value]) => ({source: pack.collection, name, value})))});
+  }
+  setting?.preferBookGroups?.(groups, "effect");
+  for (const group of groups) addGroup(group.label, group.rows.map(({name, value}) => [name, value]));
   return foundry.applications.api.DialogV2.prompt({classes: ["sbp-dialog"], window: {title: sbsI18n("swade-better-powers.UI.Chooseaneffect_2e51d20c1d")}, content: options.outerHTML,
     ok: {label: sbsI18n("swade-better-powers.UI.Choose_c7f937836f"), callback: (_event, button) => button.form.elements.reference.value}, rejectClose: false});
 }

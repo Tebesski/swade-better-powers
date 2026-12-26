@@ -1,6 +1,7 @@
 import {t} from "./i18n.mjs";
 import {MODULE_ID} from "./constants.mjs";
 import {castSuccesses, getCast, updateCast} from "./cast-results.mjs";
+import {coreArcaneProtection} from "./core-power-effects.mjs";
 import {escapeHTML as E, getModifiers, getPowerRaises, modifierCostLabel} from "./powers-data.mjs";
 
 const text = key => t(`${MODULE_ID}.CastOptions.${key}`);
@@ -22,7 +23,8 @@ export function castOptionChoices(item) {
   }
   const levels = [...new Set([...getPowerRaises(item), ...(template?.raises ?? [])].map(raise => raise.level))].sort((a, b) => a - b);
   const raisedEffects = item.flags?.[MODULE_ID]?.applyEffects?.raised;
-  if (raisedEffects?.length && !levels.includes(1)) levels.unshift(1);
+  if (!levels.includes(1) && (raisedEffects?.length || coreArcaneProtection(item)
+    || game.modules.get("swade-better-setting")?.api?.fantasyPower?.(item)?.hasRaise)) levels.unshift(1);
   return {modifiers: [...modifiers.values()].filter(modifier => modifier.options.length), raises: levels.map(level => ({level}))};
 }
 
@@ -51,29 +53,36 @@ async function saveOptions({messageId, choices, raise}, {user}) {
 export async function openCastOptions(message) {
   const cast = getCast(message), item = cast?.itemUuid && foundry.utils.fromUuidSync(cast.itemUuid);
   if (!item?.actor?.isOwner || message.isContentVisible === false) return;
-  const {modifiers, raises} = castOptionChoices(item);
   const current = game.modules.get("swade-better-templates")?.api?.getChatCastOptions?.(message)
     ?? message.getFlag(MODULE_ID, "effectChoices") ?? {modifierOptions: cast.modifierOptions};
-  const availableLevels = [0, ...raises.map(entry => entry.level)];
-  const raised = availableLevels.findLast(level => level <= (current.raise ?? Math.max(0, castSuccesses(message, cast) - 1))) ?? 0;
-  const cost = option => game.modules.get(MODULE_ID)?.api?.modifierPenaltyLabel?.(item, option) ?? modifierCostLabel(option);
-  const content = `<div class="standard-form sbp-cast-options-form">
-    ${raises.length ? `<label>${E(text("Raise"))}<select name="raise">${availableLevels.map(level =>
-      `<option value="${level}" ${level === raised ? "selected" : ""}>${level}</option>`).join("")}</select></label>` : ""}
-    ${modifiers.map(modifier => `<div class="form-group"><label><input type="checkbox" name="modifier" value="${E(modifier.id)}" ${current.modifierOptions?.[modifier.id] ? "checked" : ""}> ${E(modifier.name)}</label>
-      <div class="form-fields"><select name="option.${E(modifier.id)}" aria-label="${E(modifier.name)}">${modifier.options.map(option =>
-        `<option value="${E(option.id)}" ${current.modifierOptions?.[modifier.id] === option.id ? "selected" : ""}>${E(option.label || modifier.name)} (${E(cost(option))})</option>`).join("")}</select></div></div>`).join("")}
-    ${!modifiers.length && !raises.length ? `<p class="hint">${E(text("Empty"))}</p>` : ""}</div>`;
-  const choices = await foundry.applications.api.DialogV2.prompt({window: {title: text("Title")}, classes: ["sbp-dialog"], position: {width: 480}, content, rejectClose: false,
-    ok: {label: text("Apply"), callback: (_event, button) => {
-      const data = new FormData(button.form);
-      return {messageId: message.id, raise: Number(data.get("raise") ?? raised),
-        choices: Object.fromEntries(data.getAll("modifier").map(id => [id, data.get(`option.${id}`)]))};
-    }}});
-  if (!choices) return;
+  const selected = await promptCastOptions(item, {...current, raise: current.raise ?? Math.max(0, castSuccesses(message, cast) - 1)});
+  if (!selected) return;
+  const choices = {...selected, messageId: message.id};
   if (game.user.isGM || message.isOwner) await saveOptions(choices, {user: game.user});
   else if (game.users.activeGM) await game.users.activeGM.query(QUERY, choices);
   else throw new Error(text("NeedsGM"));
+}
+
+export async function promptCastOptions(item, current = {}, recipients = "", unconfirmed = false) {
+  const {modifiers, raises} = castOptionChoices(item);
+  const availableLevels = [0, ...raises.map(entry => entry.level)];
+  const raised = availableLevels.findLast(level => level <= (current.raise ?? 0)) ?? 0;
+  const cost = option => game.modules.get(MODULE_ID)?.api?.modifierPenaltyLabel?.(item, option) ?? modifierCostLabel(option);
+  const content = `<div class="standard-form sbp-cast-options-form">
+    ${recipients ? `<p><strong>${E(item.name)}</strong> → ${E(recipients)}</p>` : ""}
+    ${unconfirmed ? `<p class="hint">${E(t("swade-better-powers.UI.NoSuccess"))}</p>` : ""}
+    ${raises.length ? `<label>${E(text("Raise"))}<select name="raise">${availableLevels.map(level =>
+      `<option value="${level}" ${level === raised ? "selected" : ""}>${level === 0 ? E(t("swade-better-powers.UI.Normal_a7248eeb45")) : level === 1 ? E(t("swade-better-powers.UI.Raised_b4a8bf1f6b")) : level}</option>`).join("")}</select></label>` : ""}
+    ${modifiers.map(modifier => `<div class="form-group"><label><input type="${["fc-deflection", "fc-relief", "fc-confusion", "fc-slothspeed", "fc-boostlower-trait"].includes(modifier.id) ? "hidden" : "checkbox"}" name="modifier" value="${E(modifier.id)}" ${current.modifierOptions?.[modifier.id] ? "checked" : ""}> ${E(modifier.name)}</label>
+      <div class="form-fields"><select name="option.${E(modifier.id)}" aria-label="${E(modifier.name)}">${modifier.options.map(option =>
+        `<option value="${E(option.id)}" ${current.modifierOptions?.[modifier.id] === option.id ? "selected" : ""}>${E(option.label || modifier.name)} (${E(cost(option))})</option>`).join("")}</select></div></div>`).join("")}
+    ${!recipients && !modifiers.length && !raises.length ? `<p class="hint">${E(text("Empty"))}</p>` : ""}</div>`;
+  return foundry.applications.api.DialogV2.prompt({window: {title: text("Title")}, classes: ["sbp-dialog"], position: {width: 480}, content, rejectClose: false,
+    ok: {label: text("Apply"), callback: (_event, button) => {
+      const data = new FormData(button.form);
+      return {raise: Number(data.get("raise") ?? raised),
+        choices: Object.fromEntries(data.getAll("modifier").map(id => [id, data.get(`option.${id}`)]))};
+    }}});
 }
 
 export function installCastOptions() {

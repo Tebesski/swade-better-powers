@@ -1,5 +1,4 @@
 import {t as sbsI18n} from "./i18n.mjs";
-import {isBasicSwadePack} from "../../swade-better-setting/scripts/compendium-sources.mjs";
 import {MODULE_ID, normalizeName, powerData} from "./constants.mjs";
 import {entryArcane, spellcastingEntries} from "./powers-data.mjs";
 import {owned, queueActor} from "./spellcasting.mjs";
@@ -50,11 +49,21 @@ export class PowerPicker extends HandlebarsApplicationMixin(ApplicationV2) {
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
     if (!this.sources) {
+      const setting = game.modules.get("swade-better-setting")?.api;
       const world = game.items.filter(item => item.type === "power" && item.visible).map(item => ({name: item.name, img: item.img, uuid: item.uuid}));
       const packs = game.packs.filter(pack => pack.documentName === "Item" && pack.visible &&
-        !isBasicSwadePack(pack) && pack.collection !== "world.better-setting-modifiers");
-      const results = await Promise.allSettled(packs.map(async pack => ({label: pack.title, rows: (await pack.getIndex({fields: ["type"]})).filter(item => item.type === "power").map(item => ({name: item.name, img: item.img, uuid: pack.getUuid(item._id)}))})));
-      this.sources = [{label: sbsI18n("swade-better-powers.UI.WorldPowers_4d2f1a59f8"), rows: world}, ...results.filter(r => r.status === "fulfilled").map(r => r.value)].filter(group => group.rows.length);
+        !setting?.isBasicSwadePack?.(pack) && pack.collection !== "world.better-setting-modifiers");
+      const results = await (setting?.readPackIndexes?.(packs, ["type"]) ?? Promise.allSettled(packs.map(pack => pack.getIndex({fields: ["type"]}))));
+      this.sources = [{label: sbsI18n("swade-better-powers.UI.WorldPowers_4d2f1a59f8"), rows: world}];
+      for (const [i, result] of results.entries()) {
+        if (result.status !== "fulfilled") continue;
+        const pack = packs[i];
+        const rows = result.value.filter(item => item.type === "power")
+          .map(item => ({source: pack.collection, name: item.name, img: item.img, uuid: pack.getUuid(item._id)}));
+        if (rows.length) this.sources.push({label: pack.title, rows});
+      }
+      setting?.preferBookGroups?.(this.sources, "power");
+      this.sources = this.sources.filter(source => source.rows.length);
       for (const source of this.sources) source.rows.sort((a,b) => a.name.localeCompare(b.name));
       const failed = results.filter(r => r.status === "rejected");
       if (failed.length) ui.notifications.warn(sbsI18n("swade-better-powers.UI.powercompendiumscouldnotbe_a3bbe82e93", {p0: (failed.length)}));

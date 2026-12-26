@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {arcaneProtectionSource, coreArcaneProtection} from "../scripts/core-power-effects.mjs";
-import {protectedCastSuccesses} from "../scripts/cast-results.mjs";
+import {protectedCastSuccesses, wardPreventedEffect} from "../scripts/cast-results.mjs";
+
+test("warded casts activate only when accepted penalties account for the failure", () => {
+  const ward = {label: "Ward", value: -2}, resistance = {label: "Resistance", value: -2};
+  const context = {targetUuids: ["a"], arcaneProtection: {a: ward}, arcaneResistance: {a: resistance}};
+  const roll = {total: 0, modifiers: [ward, resistance]};
+  const message = {flags: {"swade-better-effects": {context}}, rolls: [roll]};
+  assert.equal(wardPreventedEffect(message, {}), true);
+  roll.modifiers = [{...ward, ignore: true}, resistance];
+  assert.equal(wardPreventedEffect(message, {}), false);
+  roll.total = 2;
+  assert.equal(wardPreventedEffect(message, {}), true);
+  roll.isCritfail = true;
+  assert.equal(wardPreventedEffect(message, {}), false);
+});
 
 test("generates base and raised Arcane Protection effects with the native duration schema", () => {
   const item = {type: "power", name: "Warding Charm", system: {swid: "arcane-protection"}};

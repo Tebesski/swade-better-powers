@@ -42,7 +42,7 @@ export function startCast(roll, actor, item, noPP, targetNumber) {
     cast.protectionStart = CONFIG.ActiveEffect.documentClass.getEffectStart(combatant ? combat : null);
     if (combatant) cast.protectionStart.combatant = combatant.id;
   }
-  const term = roll.terms[0];
+  const term = roll.terms?.[0];
   term.options[MARKER] = cast;
   // Tools rerolls retain the dice options inside the pool.
   if (term.dice?.[0]) term.dice[0].options[MARKER] = cast;
@@ -76,9 +76,9 @@ export function updateCast(cast, item, choices, prepared, root, available = choi
 export const getCast = message => message.getFlag(MODULE_ID, CAST);
 
 export function castSuccesses(message, cast, adjustment = 0) {
-  const roll = message.rolls.find(entry => !entry.isCritFailConfirmationRoll);
+  const roll = message.rolls?.find(entry => !entry.isCritFailConfirmationRoll);
   if (!Number.isFinite(roll?.total) || roll.isCritfail || message.isCritfail) return 0;
-  const term = roll.terms[0];
+  const term = roll.terms?.[0];
   const dice = term?.dice ?? (term?.faces ? [term] : roll.dice ?? []);
   const wild = dice.find(die => die.constructor?.name === "WildDie" || die.denomination === "w" || die.options?.flavor === "Wild Die");
   if (dice.filter(die => die.total === 1).length > dice.length / 2 && (!wild || wild.total === 1)) return 0;
@@ -94,17 +94,34 @@ export function protectedCastSuccesses(message, cast, token) {
   const context = api?.getRollContext?.(message);
   if (!context) return;
   const result = api.traitAdjustment(context, token);
-  if (result.applied.some(mod => mod.arcaneProtection)) {
+  if (context.arcaneResistance?.[(token?.document ?? token)?.uuid] || result.applied.some(mod => mod.arcaneProtection)) {
     return castSuccesses(message, cast, result.value - (context.traitApplied ?? 0));
   }
 }
 
+// A ward can stop a power from affecting its recipient without preventing the
+// cast. Only add back a penalty the caster actually accepted on the roll.
+export function wardPreventedEffect(message, cast) {
+  const roll = message.rolls?.find(entry => !entry.isCritFailConfirmationRoll);
+  const context = message.flags?.["swade-better-effects"]?.context;
+  if (!context) return false;
+  const uuid = context.traitTargetUuid ?? context.targetUuids?.[0];
+  const wards = [context.arcaneResistance?.[uuid], context.arcaneProtection?.[uuid]];
+  let adjustment = 0;
+  for (const ward of wards) {
+    if (!ward) continue;
+    const applied = roll?.modifiers?.find?.(mod => mod.label === ward.label && Number(mod.value) === ward.value);
+    if (applied && !applied.ignore) adjustment -= ward.value;
+  }
+  return adjustment > 0 && castSuccesses(message, cast, adjustment) > 0;
+}
+
 const pending = new Map();
-export function getPowerDamageChanges(message, raise, {preview = false} = {}) {
+export function getPowerDamageChanges(message, raise, {preview = false, manual = false} = {}) {
   const cast = getCast(message);
   if (!cast?.damageChanges) return [];
   const successes = castSuccesses(message, cast);
-  if (!successes && !preview) return [];
+  if (!successes && !preview && !manual) return [];
   raise ??= globalThis.game?.modules?.get("swade-better-templates")?.api?.getChatCastOptions?.(message)?.raise
     ?? message.getFlag("swade-better-templates", "castOptions")?.raise;
   const {damageChanges} = cast;

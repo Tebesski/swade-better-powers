@@ -93,9 +93,13 @@ export function getGlobalModifiers(item, local = getLocalModifiers(item)) {
 
 export function getModifiers(item) {
   const local = getLocalModifiers(item);
-  const fantasy = readPowerFlag(item, "powerModifiers") == null
-    ? globalThis.game?.modules?.get?.("swade-better-setting")?.api?.fantasyPowerModifiers?.(item) ?? [] : [];
-  const available = [...local, ...fantasy];
+  const defaults = globalThis.game?.modules?.get?.("swade-better-setting")?.api?.fantasyPowerModifiers?.(item) ?? [];
+  const available = [...local];
+  for (const rule of defaults) {
+    if (!local.some(entry => entry.id === rule.id || normalizeName(entry.name) === normalizeName(rule.name))) {
+      available.push(structuredClone(rule));
+    }
+  }
   globalThis.Hooks?.callAll("swadeBetterPowersCollectModifiers", item, available);
   return [...normalizeModifiers(available), ...getGlobalModifiers(item, available)];
 }
@@ -116,7 +120,7 @@ export function getPowerRaises(item) {
   if (power == null && Array.isArray(template)) {
     return normalizePowerRaises(template.filter(Boolean).map(raise => ({...raise, changes: normalizePowerChanges(raise.changes)})));
   }
-  return normalizePowerRaises(power);
+  return normalizePowerRaises(power ?? globalThis.game?.modules?.get?.("swade-better-setting")?.api?.bookPowerRaises?.(item));
 }
 export function validateModifiers(modifiers) {
   for (const modifier of modifiers) {

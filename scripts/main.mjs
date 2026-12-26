@@ -2,7 +2,7 @@ import {MODULE_ID, readPowerFlag, report, wrapMethod} from "./constants.mjs";
 import {installPowers, readyPowers, openPowers} from "./powers.mjs";
 import {renderCastingBreakdown} from "./casting-chat.mjs";
 import {noPP} from "./power-rules.mjs";
-import {castSuccesses, getCast, getPowerDamageChanges, getPowerDamageRaiseLevels, installCastResults} from "./cast-results.mjs";
+import {castSuccesses, getCast, getPowerDamageChanges, getPowerDamageRaiseLevels, installCastResults, wardPreventedEffect} from "./cast-results.mjs";
 import {combatModifierOptions, installApplyEffects, prepareCombatModifierEffects} from "./apply-effects.mjs";
 import {installMaintenance, isDurationTracker} from "./maintenance.mjs";
 import {installPowerTimers, openPowerTimers} from "./power-timers.mjs";
@@ -32,7 +32,7 @@ Hooks.once("setup", () => {
     getCastContext: message => {
       const cast = getCast(message);
       const successes = cast && castSuccesses(message, cast);
-      return cast && {...cast, successes, raises: Math.max(0, successes - 1)};
+      return cast && {...cast, successes, activated: successes > 0 || wardPreventedEffect(message, cast), raises: Math.max(0, successes - 1)};
     }
   });
 });
