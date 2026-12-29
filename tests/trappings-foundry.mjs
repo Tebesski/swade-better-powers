@@ -27,7 +27,7 @@ try {
           flags: {[effects]: {tags: ["arcane-tag"]}, [templates]: {automation: {
             enabled: true, shapes: ["small"], expiration: {enabled: false},
             behaviors: [{id: "damage", type: "rollDamage", enabled: true, triggers: ["onPlace"],
-              system: {formula: "2d6", flags: "burning", flavor: "Elemental blast damage"}}]
+              system: {formula: "2d6", flags: "burning, damage-force", flavor: "Elemental blast damage"}}]
           }}}}]});
     const power = actor.items.getName("Elemental Blast");
     const scene = await Scene.create({name: "Trappings QA", width: 800, height: 800, grid: {size: 100},
@@ -43,9 +43,12 @@ try {
   await page.locator('.dialog [name="trappings"]').fill("ice, frost");
   await page.locator('.dialog button[data-action="ok"]').click();
   await page.waitForFunction(() => trappingsQA.power.getFlag(trappingsQA.powers, "trappingSets")?.[0]?.trappings.includes("ice"));
+  await page.locator('.dialog [name="trappings"]').waitFor({state: "detached"});
   await page.locator(".sbp-trapping-sets").getByRole("button", {name: "Edit", exact: true}).click();
   assert.equal(await page.locator('.dialog [name="trappings"]').inputValue(), "ice, frost");
   await page.locator('.dialog [name="trappings"]').fill("ice, frost, snow");
+  await page.locator('.dialog').getByRole("button", {name: "Choose a damage type"}).click();
+  await page.locator('.sbs-picker [data-key="damage-cold"]').click();
   await page.locator('.dialog button[data-action="ok"]').click();
   await page.waitForFunction(() => trappingsQA.power.getFlag(trappingsQA.powers, "trappingSets")?.[0]?.trappings.includes("snow"));
   await page.evaluate(async () => {
@@ -62,11 +65,11 @@ try {
   await menu.click();
   assert.equal(await rollTrappings.getByRole("listbox").isVisible(), false);
   await menu.click();
-  await rollTrappings.getByRole("option", {name: "ice, frost, snow"}).click();
+  await rollTrappings.getByRole("option", {name: "ice, frost, snow, damage-cold"}).click();
   assert.equal(await rollTrappings.getByRole("listbox").isVisible(), false);
   await page.waitForFunction(() => document.querySelector(".roll-dialog ul.modifiers")?.textContent.includes("Ice affinity"));
-  assert.equal(await input.inputValue(), "ice, frost, snow");
-  await input.fill("ice, shatter");
+  assert.equal(await input.inputValue(), "ice, frost, snow, damage-cold");
+  await input.fill("ice, shatter, damage-cold");
   await rollButton().click();
   await page.waitForFunction(() => game.messages.contents.some(msg =>
     msg.getFlag(trappingsQA.powers, "powerCast")?.itemUuid === trappingsQA.power.uuid));
@@ -76,10 +79,12 @@ try {
     return {trappings: q.message.getFlag(q.powers, "powerCast").trappings,
       flags: game.modules.get(q.effects).api.getRollContext(q.message).roll, saved: q.power.system.trapping};
   });
-  assert.deepEqual(cast.trappings.power, ["ice", "shatter"]);
-  assert.equal(Object.values(cast.trappings.template)[0], "ice, shatter");
+  assert.deepEqual(cast.trappings.power, ["ice", "shatter", "damage-cold"]);
+  assert.equal(Object.values(cast.trappings.template)[0], "ice, shatter, damage-cold");
+  assert.ok(cast.flags.includes("damage-cold") && !cast.flags.includes("damage-fire") && !cast.flags.includes("trapping-damage-cold"));
   assert.ok(cast.flags.includes("trapping-ice") && cast.flags.includes("arcane-tag") && !cast.flags.includes("trapping-fire"));
   assert.equal(cast.saved, "fire");
+  await rollButton().waitFor({state: "detached"});
   console.log("PASS trapping set editor, roll dialog, Better Effects casting modifier, and cast snapshot");
 
   await page.evaluate(() => {
@@ -95,6 +100,8 @@ try {
   const damageFlags = await page.evaluate(() => game.messages.contents.map(msg => msg.getFlag(trappingsQA.effects, "context"))
     .findLast(context => context?.rollType === "damage" && context.itemUuid === trappingsQA.power.uuid).roll);
   assert.ok(damageFlags.includes("trapping-ice") && !damageFlags.includes("trapping-fire"));
+  assert.ok(damageFlags.includes("damage-cold") && !damageFlags.includes("damage-fire"));
+  await rollButton().waitFor({state: "detached"});
 
   await page.waitForFunction(() => canvas.ready && canvas.scene?.id === trappingsQA.scene.id);
   await page.evaluate(async () => {
@@ -108,13 +115,14 @@ try {
   await rollButton().waitFor();
   const templateRoll = await page.evaluate(() => {
     const q = trappingsQA;
-    const dialog = [...foundry.applications.instances.values()].find(app => app instanceof game.swade.RollDialog);
+    const dialog = [...foundry.applications.instances.values()].find(app => app.ctx?.roll?.terms[0]?.options.sbtDamageDialog);
     return {flags: dialog.ctx.roll.options[q.effects]?.roll,
       configured: q.power.getFlag(q.templates, "automation").behaviors[0].system.flags};
   });
   assert.ok(templateRoll.flags.includes("trapping-ice") && templateRoll.flags.includes("shatter"));
   assert.ok(!templateRoll.flags.includes("trapping-fire") && !templateRoll.flags.includes("burning"));
-  assert.equal(templateRoll.configured, "burning");
+  assert.ok(templateRoll.flags.includes("damage-cold") && templateRoll.flags.includes("damage-force") && !templateRoll.flags.includes("damage-fire"));
+  assert.equal(templateRoll.configured, "burning, damage-force");
   await rollButton().click();
   assert.deepEqual(errors, []);
   console.log("PASS native damage and placed template damage keep separate per-cast overrides");

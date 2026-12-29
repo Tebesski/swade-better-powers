@@ -50,6 +50,7 @@ async function editSet(item, current) {
   const next = await foundry.applications.api.DialogV2.prompt({
     window: {title: label(current ? "EditTrappingSet" : "AddTrappingSet")},
     content, rejectClose: false,
+    render: (_event, dialog) => addDamageTypePicker(dialog.element.querySelector(".dialog-content"), dialog.element.querySelector('[name="trappings"]')),
     ok: {label: game.i18n.localize("Save"), callback: (_event, control) => ({
       id: current?.id ?? foundry.utils.randomID(),
       trappings: trappingList(control.form.elements.trappings.value)
@@ -178,6 +179,12 @@ function addTrappingSuggestions(input, presets, choose) {
   });
 }
 
+function addDamageTypePicker(container, input) {
+  const effects = effectsAPI();
+  if (effects?.pickDamageType) container.append(button(game.i18n.localize("SBE.DamageTypes.Pick"),
+    () => effects.pickDamageType(input)));
+}
+
 export function createCastTrappingFields(item, getOverrides, save) {
   const editor = section("Trappings", "sbp-cast-trappings");
   const templateFields = templates()?.castFlagFields?.(item) ?? [];
@@ -199,6 +206,7 @@ export function createCastTrappingFields(item, getOverrides, save) {
   editor.append(input);
   const presets = [...new Set(sets(item).map(({trappings}) => trappings.join(", ")).filter(Boolean))];
   if (presets.length) addTrappingSuggestions(input, presets, () => commit({useSet: true}));
+  addDamageTypePicker(editor, input);
   input.addEventListener("input", () => commit());
   editor.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.isComposing) return;
