@@ -12,7 +12,16 @@
         {{#if @root.editable}}<a role="button" tabindex="0" data-sbs-power-action="add" title="{{localize "swade-better-powers.UI.AddPower_47801ca8b2"}}" aria-label="Add Power to {{name}}"><i class="fa-solid fa-plus" inert></i></a><a role="button" tabindex="0" data-sbs-power-action="settings" title="{{localize "swade-better-powers.UI.Spellcastingsettings_6545c1a42a"}}" aria-label="Edit {{name}}"><i class="fa-solid fa-gear" inert></i></a>{{/if}}
         <label class="sbs-no-pp-label" data-tooltip="{{localize "swade-better-powers.UI.NoPowerPoints_fbaa49cd57"}}"><input type="checkbox" class="sbs-no-pp" aria-label="{{localize "swade-better-powers.UI.NoPowerPoints_fbaa49cd57"}}" {{checked noPP}} {{#unless @root.editable}}disabled{{/unless}}></label>
         {{#if noPP}}<span class="sbs-no-pp-text">{{localize "swade-better-powers.UI.NoPowerPointsenabled_aa897e88e0"}}</span>{{else}}
-        <span class="pp-counter controls"><span>{{localize "swade-better-powers.UI.PP_91be13c5d6"}}</span><input type="number" name="system.powerPoints.{{arcane}}.value" value="{{value}}" aria-label="{{localize "swade-better-powers.UI.CurrentPowerPoints_b35cea952e"}}" {{#unless @root.editable}}disabled{{/unless}}>/<input type="number" name="system.powerPoints.{{arcane}}.max" value="{{max}}" aria-label="{{localize "swade-better-powers.UI.MaximumPowerPoints_3f97fe4e34"}}" {{#unless @root.editable}}disabled{{/unless}}>{{#if @root.editable}}<a role="button" tabindex="0" data-sbs-power-action="refresh" title="{{localize "swade-better-powers.UI.RefreshPowerPoints_7cbd1c644d"}}"><i class="fa-solid fa-arrows-rotate" inert></i></a>{{/if}}</span>
+        <span class="pp-counter controls">
+          <span>{{localize "swade-better-powers.UI.PP_91be13c5d6"}}</span>
+          <input type="number" name="system.powerPoints.{{arcane}}.value" value="{{value}}" aria-label="{{localize "swade-better-powers.UI.CurrentPowerPoints_b35cea952e"}}" {{#unless @root.editable}}disabled{{/unless}}>/<input type="number" name="system.powerPoints.{{arcane}}.max" value="{{max}}" aria-label="{{localize "swade-better-powers.UI.MaximumPowerPoints_3f97fe4e34"}}" {{#unless @root.editable}}disabled{{/unless}}>
+          {{#if @root.editable}}
+          <a role="button" tabindex="0" data-sbs-power-action="refresh"
+             title="{{#if @root.sbpRestRecovery}}{{localize "swade-better-powers.Recovery.RestRefresh"}}{{else}}{{localize "swade-better-powers.UI.RefreshPowerPoints_7cbd1c644d"}}{{/if}}">
+            <i class="fa-solid fa-arrows-rotate" inert></i>
+          </a>
+          {{/if}}
+        </span>
         {{/if}}
       </span>
     </header>

@@ -123,7 +123,7 @@ export function getPowerDamageChanges(message, raise, {preview = false, manual =
   const successes = castSuccesses(message, cast);
   if (!successes && !preview && !manual) return [];
   raise ??= globalThis.game?.modules?.get("swade-better-templates")?.api?.getChatCastOptions?.(message)?.raise
-    ?? message.getFlag("swade-better-templates", "castOptions")?.raise;
+    ?? message.flags?.["swade-better-templates"]?.castOptions?.raise;
   const {damageChanges} = cast;
   if (raise == null) return selectedBehaviors(damageChanges, Math.max(0, successes - 1), isDamageBehavior);
   const raises = damageChanges.raises.filter(entry => entry.level === raise);

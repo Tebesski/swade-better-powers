@@ -8,6 +8,7 @@ import {installCastingModifiers, installToolsCastingModifiers} from "./casting-m
 import {noPP, installPowerRules, installToolsPowerRules} from "./power-rules.mjs";
 import {initializeTemplateModifiers} from "./template-modifiers.mjs";
 import {openPowerTimers} from "./power-timers.mjs";
+import {refreshPowerPoints, renderRecoveryAdjustment, usesRestRecovery} from "./power-recovery.mjs";
 
 export function openPowers(actor, entry = spellcastingEntries(actor)[0]) {
   const browse = game.modules.get(LEGACY_ID)?.api?.openItemBrowser;
@@ -222,6 +223,7 @@ export function installPowers(wrapMethod) {
     wrapMethod(Sheet.prototype, "_prepareContext", async function (original, ...args) {
       const context = await original(...args);
       context.sbsEntries = actorEntries(this.actor);
+      context.sbpRestRecovery = usesRestRecovery();
       return context;
     });
     // Both SWADE actor sheets include Powers inside the main "sheet" part.
@@ -261,6 +263,7 @@ export function installPowers(wrapMethod) {
     });
   }
   Hooks.on("renderApplicationV2", (app, root) => {
+    renderRecoveryAdjustment(app, root);
     if (app.document?.type === "power") {
       enableLibraryDrop(app, root);
       void renderPowerModifiers(app, root).catch(report);
@@ -302,7 +305,7 @@ export function installPowers(wrapMethod) {
       event.preventDefault(); event.stopImmediatePropagation();
       const action = button.dataset.sbsPowerAction ?? "add";
       let entry;
-      if (["add", "settings", "refresh"].includes(action)) {
+      if (["add", "settings"].includes(action)) {
         const entries = spellcastingEntries(actor);
         entry = entries.find(e => e.id === button.closest("[data-sbs-entry]")?.dataset.sbsEntry) ?? entries[0];
       }
@@ -311,7 +314,12 @@ export function installPowers(wrapMethod) {
         if (action === "add") return openPowers(actor, entry);
         if (action === "timers") return openPowerTimers(actor);
         if (action === "settings") return editEntry(actor, entry);
-        if (action === "refresh") return actor.update({[`system.powerPoints.${entry.arcane}.value`]: actor.system.powerPoints[entry.arcane]?.max ?? 0});
+        if (action === "refresh") {
+          if (button.getAttribute("aria-busy") === "true") return;
+          button.setAttribute("aria-busy", "true");
+          try { return await refreshPowerPoints(actor, button.closest("[data-sbs-entry]").dataset.sbsEntry); }
+          finally { button.removeAttribute("aria-busy"); }
+        }
         if (action === "edit") return power.sheet.render({force: true});
         if (action === "favorite") return power.update({"system.favorite": !power.system.favorite});
         if (action === "template") return game.swade.util.createRegionFromPreset(button.dataset.template, power);

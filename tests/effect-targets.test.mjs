@@ -13,6 +13,10 @@ test("Tools targets resolve on the original scene, with stale tokens ignored", (
   assert.deepEqual(castEffectTargetUuids(message, scene), ["Scene.original.Token.a", "Scene.original.Token.b"]);
 });
 test("effect context snapshots support cards without native or Tools target flags", () => {
-  const message = {flags: {}, getFlag: scope => scope === "swade" ? [] : {targetUuids: ["caster"]}};
+  const message = {flags: {"swade-better-effects": {context: {targetUuids: ["caster"]}}}, getFlag: scope => {
+    assert.equal(scope, "swade");
+    return [];
+  }};
   assert.deepEqual(castEffectTargetUuids(message), ["caster"]);
+  assert.deepEqual(castEffectTargetUuids({...message, flags: {}}), []);
 });

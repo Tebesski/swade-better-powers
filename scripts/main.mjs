@@ -12,8 +12,11 @@ import {installCastOptions, openCastOptions} from "./cast-options.mjs";
 import {getModifiers, modifierCostLabel} from "./powers-data.mjs";
 import {renderLibraryBehaviors, openModifierEditor, powerChatDescription} from "./power-modifiers.mjs";
 import {ensureArcaneBackground} from "./spellcasting.mjs";
+import {registerPowerRecoverySettings} from "./power-recovery.mjs";
+import {installSmiteMacro} from "./smite-macro.mjs";
 
 Hooks.once("init", registerBehaviorCode);
+Hooks.once("init", registerPowerRecoverySettings);
 
 Hooks.once("setup", () => {
   installPowers(wrapMethod);
@@ -23,6 +26,7 @@ Hooks.once("setup", () => {
   installPowerTimers();
   installPowerDamage();
   installCastOptions();
+  installSmiteMacro(wrapMethod);
   game.modules.get(MODULE_ID).api = Object.freeze({
     openPowers, openPowerTimers, renderLibraryBehaviors, openModifierEditor, getModifiers, powerChatDescription, renderCastingBreakdown, readPowerFlag, usesNoPowerPoints: noPP, isDurationTracker, getPowerDamageChanges, wirePowerDamageControls, ensureArcaneBackground,
     modifierPenaltyLabel: (item, option) => noPP(item) ? modifierCostLabel(option, true) : undefined,

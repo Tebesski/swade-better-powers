@@ -31,7 +31,7 @@ async function removeEffect(entry, {actor}) {
   const source = reference.includes(".") ? await foundry.utils.fromUuid(reference).catch(() => null) : null;
   const name = normalizeName(source?.name ?? reference);
   const ids = actor.effects.filter(effect => !isDurationTracker(effect) && (effect.uuid === reference || effect.origin === reference
-    || effect.getFlag(EFFECTS_ID, "templateUuid") === reference || effect.getFlag("swade-better-templates", "effectReference") === reference
+    || effect.flags?.[EFFECTS_ID]?.templateUuid === reference || effect.flags?.["swade-better-templates"]?.effectReference === reference
     || effect.statuses.has(status) || normalizeName(effect.name) === name
     || effectsAPI()?.getFlags(effect)?.some(flag => normalizeName(flag) === name))).map(effect => effect.id);
   if (ids.length) await actor.deleteEmbeddedDocuments("ActiveEffect", ids);

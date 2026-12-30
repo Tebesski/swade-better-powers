@@ -1,5 +1,5 @@
 import {t as sbsI18n} from "./i18n.mjs";
-import {MODULE_ID, report} from "./constants.mjs";
+import {EFFECTS_ID, MODULE_ID, report} from "./constants.mjs";
 import {castEffectTargetUuids} from "./effect-targets.mjs";
 import {escapeHTML as E, getModifiers, getPowerRaises} from "./powers-data.mjs";
 import {insertTrappingSets} from "./trappings.mjs";
@@ -11,6 +11,7 @@ import {trackPowerDuration} from "./maintenance.mjs";
 import {durationRates, resolvePowerDuration} from "./durations.mjs";
 import {effectBehaviorSources, effectReference, pickEffect, prepareEffectSources} from "./effect-sources.mjs";
 import {arcaneProtectionSource, coreArcaneProtection} from "./core-power-effects.mjs";
+import {openNativeSmite, smiteDefaults} from "./smite-macro.mjs";
 
 const FLAG = "applyEffects";
 const QUERY = `${MODULE_ID}.applyCastEffect`;
@@ -46,7 +47,7 @@ function effectConfig(item) {
   const fantasy = builtIn && !coreProtection
     ? game.modules.get("swade-better-setting")?.api?.fantasyPower?.(item) : null;
   return {
-    base, raised, raises, coreProtection, fantasy,
+    base, raised, raises, coreProtection, fantasy, smiteItem: fantasy?.key === "smite" ? item : undefined,
     raiseLevels: [...new Set([...(raised.length || coreProtection || fantasy?.hasRaise ? [1] : []), ...raises.map(raise => raise.level)])].sort((a, b) => a - b),
     raisedMode: config.modes?.raised ?? "replace", modes: EFFECT_MODES,
     modifiers: getModifiers(item).map(modifier => ({
@@ -58,7 +59,7 @@ function effectConfig(item) {
         const modeOptions = linked.length ? {inherit: sbsI18n("swade-better-powers.UI.UseModRaisesettings_3f26a743ee"), ...EFFECT_MODES} : EFFECT_MODES;
         const modeSelection = Object.hasOwn(modeOptions, savedMode) ? savedMode : Object.keys(modeOptions)[0];
         const inheritedMode = linked.some(effect => effect.mode === "replace") ? "replace" : "add";
-        return {id: option.id, name: option.label || modifier.name, slot, references, linked,
+        return {id: option.id, name: option.label || modifier.name, label: option.label, cost: option.cost, slot, references, linked,
           hasEffects: references.length > 0 || linked.length > 0,
           mode: modeSelection === "inherit" ? inheritedMode : modeSelection, modeSelection, modeOptions};
       })
@@ -107,7 +108,8 @@ function chosenEffects(config, choices, target) {
   if (config.fantasy && !modifiers.some(option => option.mode === "replace")) {
     const {key} = config.fantasy;
     const option = choices.modifierOptions?.[`fc-${key}`] ?? (key === "deflection" ? "melee" : undefined);
-    const effect = config.fantasy.effect({raised: selectedRaise > 0, option, target, subject: choices.subject, modifiers: choices.modifierOptions});
+    const effect = config.fantasy.effect({raised: selectedRaise > 0, option, target, subject: choices.subject, modifiers: choices.modifierOptions,
+      smite: key === "smite" ? smiteDefaults(config.smiteItem, config.modifiers, {...choices, raise: selectedRaise}) : undefined});
     if (effect) primary.push(effect);
   }
   const sources = [...primary, ...modifiers.flatMap(option => [
@@ -223,6 +225,9 @@ function recoverable(actor, selected) {
   return allowed.filter(id => actor.statuses?.has(id));
 }
 
+const nativeSmiteAvailable = (config, choices) => config.fantasy?.key === "smite" && !config.modifiers.some(modifier =>
+  modifier.options.some(option => option.hasEffects && option.id === choices.modifierOptions?.[modifier.id]));
+
 async function recipientChoices(config, selected, token) {
   const key = config.fantasy?.key;
   if (key === "smite" || key === "boostlower-trait") {
@@ -288,7 +293,9 @@ export async function applyWithoutRoll(item) {
   const cast = {id: foundry.utils.randomID(), actorUuid: item.actor.uuid, itemUuid: item.uuid, modifierOptions: selected.choices};
   for (const token of targets) {
     if (!token.actor?.isOwner || !item.actor.isOwner) continue;
-    const options = await recipientChoices(config, {raise: selected.raise, modifierOptions: selected.choices}, token);
+    const choices = {raise: selected.raise, modifierOptions: selected.choices};
+    if (nativeSmiteAvailable(config, choices) && await openNativeSmite({item, cast, token, choices})) continue;
+    const options = await recipientChoices(config, choices, token);
     if (options) await applyToToken({item, token, config, cast, user: game.user, selected: options});
   }
 }
@@ -417,8 +424,8 @@ function renderEffectControls(message, html) {
   if (!cast || !message.isContentVisible || (!message.isAuthor && !game.user.isGM)) return;
   const item = foundry.utils.fromUuidSync(cast.itemUuid);
   if (item?.type !== "power" || !item.actor?.isOwner) return;
-  const context = message.getFlag("swade-better-effects", "context") ?? {};
-  if (context.opposition || context.response) return;
+  const context = message.flags?.[EFFECTS_ID]?.context;
+  if (context?.opposition || context?.response) return;
   const config = effectConfig(item);
   const variants = Boolean(config.raiseLevels.length || config.modifiers.some(modifier => modifier.options.some(option => option.hasEffects)));
   if (!config.base.length && !config.coreProtection && !config.fantasy && !variants) return;
@@ -489,6 +496,10 @@ function renderEffectControls(message, html) {
         if (!result) return;
         request.manual = true;
         request.choices = {raise: result.raise, modifierOptions: result.choices};
+      }
+      if (nativeSmiteAvailable(config, request.choices)) {
+        const selected = request.manual || saved ? request.choices : {...request.choices, raise: Math.max(0, successes - 1)};
+        if (await openNativeSmite({item, cast, message, token, choices: selected})) return;
       }
       request.choices = await recipientChoices(config, request.choices, token);
       if (!request.choices) return;

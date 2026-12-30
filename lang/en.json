@@ -1,5 +1,15 @@
 {
   "swade-better-powers": {
+    "Recovery": {
+      "UseRest": "Use resting Power Point recovery",
+      "UseRestHint": "Refresh Power Points applies one hour of eligible rest to the chosen pool. Turn this off to refill the pool in one click.",
+      "BaseRate": "Base Power Points restored per hour",
+      "BaseRateHint": "SWADE uses 5. Rapid Recharge doubles the base, and Improved Rapid Recharge quadruples it. Apply any flat Edge or Hindrance adjustments afterward.",
+      "Adjustment": "Power Point recovery adjustment",
+      "AdjustmentHint": "Add or subtract this many Power Points per hour of rest. Use a negative number to slow recovery.",
+      "RestRefresh": "Refresh Power Points (1 hour of rest)",
+      "MaintainingHint": "This character is maintaining a power and normally cannot recover Power Points while it is maintained. Recover Power Points anyway?"
+    },
     "UI": {
       "ApplyWithoutRoll": "Apply effect without rolling",
       "NoSuccess": "No success was recorded for this target. Check the outcome and choose Apply to override it.",
