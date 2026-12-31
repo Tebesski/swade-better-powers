@@ -9,7 +9,7 @@ import {installPowerTimers, openPowerTimers} from "./power-timers.mjs";
 import {registerBehaviorCode} from "./behavior-code.mjs";
 import {getPowerDamageOptions, installPowerDamage, prepareCastDamageModifiers, wirePowerDamageControls} from "./power-damage.mjs";
 import {installCastOptions, openCastOptions} from "./cast-options.mjs";
-import {getModifiers, modifierCostLabel} from "./powers-data.mjs";
+import {getModifiers, modifierCostLabel, spellcastingEntries} from "./powers-data.mjs";
 import {renderLibraryBehaviors, openModifierEditor, powerChatDescription} from "./power-modifiers.mjs";
 import {ensureArcaneBackground} from "./spellcasting.mjs";
 import {registerPowerRecoverySettings} from "./power-recovery.mjs";
@@ -28,7 +28,7 @@ Hooks.once("setup", () => {
   installCastOptions();
   installSmiteMacro(wrapMethod);
   game.modules.get(MODULE_ID).api = Object.freeze({
-    openPowers, openPowerTimers, renderLibraryBehaviors, openModifierEditor, getModifiers, powerChatDescription, renderCastingBreakdown, readPowerFlag, usesNoPowerPoints: noPP, isDurationTracker, getPowerDamageChanges, wirePowerDamageControls, ensureArcaneBackground,
+    openPowers, openPowerTimers, renderLibraryBehaviors, openModifierEditor, getModifiers, powerChatDescription, renderCastingBreakdown, readPowerFlag, spellcastingEntries, usesNoPowerPoints: noPP, isDurationTracker, getPowerDamageChanges, wirePowerDamageControls, ensureArcaneBackground,
     modifierPenaltyLabel: (item, option) => noPP(item) ? modifierCostLabel(option, true) : undefined,
     getPowerDamageRaiseLevels, getPowerDamageOptions, prepareCastDamageModifiers, openCastOptions, combatModifierOptions, prepareCombatModifierEffects,
     canEditCastTrappings: (actor, {item, sbsResistance}) => !sbsResistance && item?.type === "power"
